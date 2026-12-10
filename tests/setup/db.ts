@@ -5,16 +5,19 @@ if (!process.env.DATABASE_URL_TEST) {
 process.env.DATABASE_URL = process.env.DATABASE_URL_TEST;
 
 /**
- * Truncate every table (CASCADE). Task 2 extends this with `seedDatabase(prisma)`.
- * `@/lib/prisma` is imported lazily so this file loads before Task 2 creates it.
+ * Truncate every table (CASCADE), reset payment_seq, then reseed the catalog.
+ * `@/lib/prisma` is imported lazily so DATABASE_URL (set above) is in place first.
  */
 export async function resetDb(): Promise<void> {
-  // @ts-expect-error src/lib/prisma.ts is created in Task 2
   const { prisma } = await import("@/lib/prisma");
   const tables: { tablename: string }[] = await prisma.$queryRaw`
     SELECT tablename FROM pg_tables
     WHERE schemaname = 'public' AND tablename <> '_prisma_migrations'`;
-  if (tables.length === 0) return;
-  const list = tables.map((t) => `"public"."${t.tablename}"`).join(", ");
-  await prisma.$executeRawUnsafe(`TRUNCATE TABLE ${list} RESTART IDENTITY CASCADE`);
+  if (tables.length > 0) {
+    const list = tables.map((t) => `"public"."${t.tablename}"`).join(", ");
+    await prisma.$executeRawUnsafe(`TRUNCATE TABLE ${list} RESTART IDENTITY CASCADE`);
+  }
+  await prisma.$executeRawUnsafe("ALTER SEQUENCE payment_seq RESTART WITH 1");
+  const { seedDatabase } = await import("../../prisma/seed-lib");
+  await seedDatabase(prisma);
 }

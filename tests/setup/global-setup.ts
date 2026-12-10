@@ -6,11 +6,12 @@ export default function globalSetup() {
   const url = process.env.DATABASE_URL_TEST;
   if (!url) throw new Error("DATABASE_URL_TEST is not set (check .env)");
 
-  // migrate reset is destructive: only ever run it against a *_test database.
+  // Only ever touch a *_test database. `migrate deploy` is non-destructive; per-test
+  // isolation is handled by resetDb() (TRUNCATE + reseed).
   const dbName = new URL(url).pathname.replace(/^\//, "");
   if (!dbName.endsWith("_test")) {
     throw new Error(
-      `Refusing to run prisma migrate reset: DATABASE_URL_TEST database "${dbName}" must end with "_test".`,
+      `Refusing to run prisma migrate deploy: DATABASE_URL_TEST database "${dbName}" must end with "_test".`,
     );
   }
 
@@ -20,7 +21,7 @@ export default function globalSetup() {
     return;
   }
 
-  execSync("npx prisma migrate reset --force --skip-seed", {
+  execSync("npx prisma migrate deploy", {
     stdio: "inherit",
     env: { ...process.env, DATABASE_URL: url },
   });
