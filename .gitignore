@@ -1,9 +1,19 @@
 node_modules/
 .next/
 .env
+.env*
+!.env.example
 .env.local
 public/assets/
 .superpowers/
 coverage/
 *.tsbuildinfo
 next-env.d.ts
+
+# next / misc
+/out/
+/build
+.DS_Store
+*.pem
+npm-debug.log*
+.vercel
