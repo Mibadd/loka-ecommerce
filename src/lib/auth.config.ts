@@ -1,5 +1,6 @@
 import type { NextAuthConfig } from "next-auth";
 import type { Role } from "@prisma/client";
+import { jwtCallback, sessionCallback } from "@/lib/auth-callbacks-pure";
 
 const PROTECTED = ["/cart", "/checkout", "/payment", "/orders", "/account"];
 
@@ -15,14 +16,10 @@ export const authConfig = {
       return !!auth?.user;
     },
     jwt({ token, user }) {
-      if (user?.id) token.id = user.id;
-      if (user?.role) token.role = user.role;
-      return token;
+      return jwtCallback(token as { id?: string; role?: Role }, user as { id?: string; role?: Role } | undefined);
     },
     session({ session, token }) {
-      if (token.id) session.user.id = token.id as string;
-      if (token.role) session.user.role = token.role as Role;
-      return session;
+      return sessionCallback(session, token as { id?: string; role?: Role });
     },
   },
 } satisfies NextAuthConfig;

@@ -102,14 +102,23 @@ export async function addToCart(userId: string, variantId: string, quantity: num
   if (!variant.isActive || variant.product.status !== "ACTIVE" || variant.stock <= 0) {
     throw new AppError("OUT_OF_STOCK", "Stok produk habis", 409);
   }
-  await prisma.$transaction(async (tx) => {
-    const cart = await tx.cart.upsert({ where: { userId }, create: { userId }, update: {} });
-    const existing = await tx.cartItem.findUnique({ where: { cartId_variantId: { cartId: cart.id, variantId } } });
-    const merged = Math.min((existing?.quantity ?? 0) + qty.data, variant.stock);
-    if (existing) await tx.cartItem.update({ where: { id: existing.id }, data: { quantity: merged } });
-    else await tx.cartItem.create({ data: { cartId: cart.id, variantId, quantity: merged } });
-    await tx.cart.update({ where: { id: cart.id }, data: {} });
-  });
+  // Concurrent first adds can collide on the unique cart (userId) or (cartId, variantId); retry re-reads.
+  for (let attempt = 0; ; attempt++) {
+    try {
+      await prisma.$transaction(async (tx) => {
+        const cart = await tx.cart.upsert({ where: { userId }, create: { userId }, update: {} });
+        const existing = await tx.cartItem.findUnique({ where: { cartId_variantId: { cartId: cart.id, variantId } } });
+        const merged = Math.min((existing?.quantity ?? 0) + qty.data, variant.stock);
+        if (existing) await tx.cartItem.update({ where: { id: existing.id }, data: { quantity: merged } });
+        else await tx.cartItem.create({ data: { cartId: cart.id, variantId, quantity: merged } });
+        await tx.cart.update({ where: { id: cart.id }, data: {} });
+      });
+      break;
+    } catch (e) {
+      if ((e as { code?: string }).code === "P2002" && attempt < 3) continue;
+      throw e;
+    }
+  }
   return getCart(userId);
 }
 

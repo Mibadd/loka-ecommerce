@@ -43,7 +43,7 @@ export async function createAddress(userId: string, input: AddressInput): Promis
 
 export async function updateAddress(userId: string, id: string, input: Partial<AddressInput>): Promise<Address> {
   const data = addressPatchSchema.parse(input);
-  const current = await findOwned(userId, id);
+  await findOwned(userId, id);
   return prisma.$transaction(async (tx) => {
     const { isDefault, ...rest } = data;
     if (isDefault) await tx.address.updateMany({ where: { userId, isDefault: true, id: { not: id } }, data: { isDefault: false } });
