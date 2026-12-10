@@ -30,10 +30,11 @@ export default function RootLayout({
   children,
 }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="id">
-      <body
-        className={`${plusJakarta.variable} ${inter.variable} ${jetbrainsMono.variable} bg-canvas text-ink antialiased`}
-      >
+    <html
+      lang="id"
+      className={`${plusJakarta.variable} ${inter.variable} ${jetbrainsMono.variable}`}
+    >
+      <body className="bg-canvas text-ink antialiased">
         {children}
       </body>
     </html>
