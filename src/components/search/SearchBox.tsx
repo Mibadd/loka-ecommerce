@@ -2,7 +2,7 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useId, useRef, useState } from "react";
 import { Search } from "lucide-react";
 
@@ -11,7 +11,13 @@ type Suggestion = { slug: string; name: string; imageUrl: string };
 export function SearchBox({ initialQuery = "" }: { initialQuery?: string }) {
   const router = useRouter();
   const listId = useId();
-  const [q, setQ] = useState(initialQuery);
+  const pathname = usePathname();
+  const urlQ = useSearchParams().get("q") ?? "";
+  const routeQ = pathname === "/search" ? urlQ : initialQuery;
+  const [q, setQ] = useState(routeQ);
+  useEffect(() => {
+    setQ(routeQ);
+  }, [routeQ]);
   const [items, setItems] = useState<Suggestion[]>([]);
   const [open, setOpen] = useState(false);
   const wrapRef = useRef<HTMLDivElement>(null);

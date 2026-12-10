@@ -6,11 +6,12 @@ import { FilterSheet, FilterSidebar, SortSelect, type FilterValues } from "@/com
 type Raw = Record<string, string | string[] | undefined>;
 const first = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
 const list = (v: string | string[] | undefined) => (v === undefined ? [] : Array.isArray(v) ? v : [v]).filter(Boolean);
+const clamp = (n: number | undefined, max: number) => (n === undefined ? undefined : Math.min(max, n));
 const num = (v: string | string[] | undefined) => {
   const s = first(v);
   if (s === undefined || s.trim() === "") return undefined;
   const n = Number(s);
-  return Number.isFinite(n) && n >= 0 ? n : undefined;
+  return Number.isFinite(n) && n >= 0 ? Math.floor(n) : undefined;
 };
 const SORTS = ["newest", "bestseller", "price_asc", "price_desc"] as const;
 
@@ -21,14 +22,14 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
   const params: SearchParams = {
     q: first(raw.q)?.trim() || undefined,
     category: first(raw.category) || undefined,
-    minPrice: num(raw.minPrice),
-    maxPrice: num(raw.maxPrice),
-    minRating: num(raw.minRating),
+    minPrice: clamp(num(raw.minPrice), 2_147_483_647),
+    maxPrice: clamp(num(raw.maxPrice), 2_147_483_647),
+    minRating: clamp(num(raw.minRating), 5),
     sizes: list(raw.sizes),
     colors: list(raw.colors),
     cities: list(raw.cities),
     sort,
-    page: Math.max(1, Math.floor(num(raw.page) ?? 1)),
+    page: Math.min(10000, Math.max(1, num(raw.page) ?? 1)),
   };
   const [result, facets] = await Promise.all([searchProducts(params), getFacetOptions()]);
   const value: FilterValues = {

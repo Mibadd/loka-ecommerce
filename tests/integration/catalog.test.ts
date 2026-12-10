@@ -108,4 +108,25 @@ describe("catalog service", () => {
     expect((await getStore("karya-denim-studio"))?.tier).toBe("POWER_MERCHANT");
     expect(await getStore("nope")).toBeNull();
   });
+
+  it("clamps absurd numeric params instead of throwing", async () => {
+    const pg = await searchProducts({ page: 1e20 });
+    expect(pg.items).toHaveLength(0);
+    const hi = await searchProducts({ minPrice: 1e30 });
+    expect(hi.items).toHaveLength(0);
+    const all = await searchProducts({ maxPrice: 1e30 });
+    expect(all.total).toBe(10);
+    await expect(searchProducts({ page: NaN, minRating: 99, minPrice: -5 })).resolves.toBeDefined();
+  });
+
+  it("strips control characters from q", async () => {
+    const a = await searchProducts({ q: "\u0000celana" });
+    expect(a.total).toBe(3);
+    expect(await suggestProducts("\u0000tee")).toHaveLength(1);
+  });
+
+  it("treats LIKE wildcards literally in suggest", async () => {
+    expect(await suggestProducts("__")).toEqual([]);
+    expect(await suggestProducts("%%")).toEqual([]);
+  });
 });

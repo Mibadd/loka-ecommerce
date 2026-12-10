@@ -81,15 +81,22 @@ function toStore(s: {
   };
 }
 
+const MAX_INT = 2_147_483_647;
+const clampInt = (n: number | undefined, min: number, max: number): number | undefined =>
+  n === undefined || !Number.isFinite(n) ? undefined : Math.min(max, Math.max(min, Math.floor(n)));
+const cleanQuery = (q: string | undefined) => (q ?? "").replace(/[\u0000-\u001F\u007F]/g, " ").trim();
 const escapeLike = (s: string) => s.replace(/[\\%_]/g, (c) => `\\${c}`);
 
 export async function searchProducts(
   p: SearchParams,
 ): Promise<{ items: ProductCardData[]; total: number; page: number; pageSize: 20 }> {
-  const page = Math.max(1, Math.floor(p.page ?? 1));
+  const page = clampInt(p.page, 1, 10000) ?? 1;
+  const minPrice = clampInt(p.minPrice, 0, MAX_INT);
+  const maxPrice = clampInt(p.maxPrice, 0, MAX_INT);
+  const minRating = p.minRating !== undefined && Number.isFinite(p.minRating) ? Math.min(5, Math.max(0, p.minRating)) : undefined;
   const conds: Prisma.Sql[] = [Prisma.sql`p.status = 'ACTIVE'`, Prisma.sql`mv.minp IS NOT NULL`];
 
-  const q = p.q?.trim();
+  const q = cleanQuery(p.q);
   if (q) {
     conds.push(Prisma.sql`(
       to_tsvector('indonesian', p.name || ' ' || coalesce(p.description, '')) @@ websearch_to_tsquery('indonesian', ${q})
@@ -98,9 +105,9 @@ export async function searchProducts(
   }
   if (p.category) conds.push(Prisma.sql`c.slug = ${p.category}`);
   if (p.store) conds.push(Prisma.sql`s.slug = ${p.store}`);
-  if (p.minPrice != null) conds.push(Prisma.sql`mv.minp >= ${p.minPrice}`);
-  if (p.maxPrice != null) conds.push(Prisma.sql`mv.minp <= ${p.maxPrice}`);
-  if (p.minRating != null) conds.push(Prisma.sql`p.rating_avg >= ${p.minRating}`);
+  if (minPrice !== undefined) conds.push(Prisma.sql`mv.minp >= ${minPrice}`);
+  if (maxPrice !== undefined) conds.push(Prisma.sql`mv.minp <= ${maxPrice}`);
+  if (minRating !== undefined) conds.push(Prisma.sql`p.rating_avg >= ${minRating}`);
   if (p.cities?.length) conds.push(Prisma.sql`s.city = ANY(${p.cities}::text[])`);
   if (p.sizes?.length) {
     conds.push(Prisma.sql`EXISTS (SELECT 1 FROM product_variants v WHERE v.product_id = p.id AND v.is_active AND v.size = ANY(${p.sizes}::text[]))`);
@@ -158,19 +165,25 @@ export async function suggestProducts(
   q: string,
   limit = 6,
 ): Promise<{ slug: string; name: string; imageUrl: string }[]> {
-  const term = q.trim();
+  const term = cleanQuery(q);
   if (term.length < 2) return [];
-  const rows = await prisma.product.findMany({
-    where: {
-      status: "ACTIVE",
-      variants: { some: { isActive: true } },
-      name: { contains: term, mode: "insensitive" },
-    },
-    orderBy: [{ soldCount: "desc" }, { id: "asc" }],
-    take: limit,
+  const rows = await prisma.$queryRaw<{ id: string }[]>(Prisma.sql`
+    SELECT p.id FROM products p
+    WHERE p.status = 'ACTIVE'
+      AND EXISTS (SELECT 1 FROM product_variants v WHERE v.product_id = p.id AND v.is_active)
+      AND p.name ILIKE ${"%" + escapeLike(term) + "%"}
+    ORDER BY p.sold_count DESC, p.id
+    LIMIT ${Math.max(1, Math.min(20, Math.floor(limit)))}
+  `);
+  const products = await prisma.product.findMany({
+    where: { id: { in: rows.map((r) => r.id) } },
     include: { images: { orderBy: [{ isPrimary: "desc" }, { sortOrder: "asc" }], take: 1 } },
   });
-  return rows.map((r) => ({ slug: r.slug, name: r.name, imageUrl: r.images[0]?.url ?? FALLBACK_IMAGE }));
+  const byId = new Map(products.map((x) => [x.id, x]));
+  return rows
+    .map((r) => byId.get(r.id))
+    .filter((x): x is NonNullable<typeof x> => !!x)
+    .map((r) => ({ slug: r.slug, name: r.name, imageUrl: r.images[0]?.url ?? FALLBACK_IMAGE }));
 }
 
 export async function getFacetOptions(): Promise<{

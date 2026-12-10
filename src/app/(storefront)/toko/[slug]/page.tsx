@@ -15,7 +15,7 @@ export default async function StorePage({
   const [{ slug }, { page }] = await Promise.all([params, searchParams]);
   const store = await getStore(slug);
   if (!store) notFound();
-  const pageNum = Math.max(1, Math.floor(Number(page) || 1));
+  const pageNum = Math.min(10000, Math.max(1, Math.floor(Number(page) || 1)));
   const result = await searchProducts({ store: slug, page: pageNum });
   const lastPage = Math.max(1, Math.ceil(result.total / result.pageSize));
 
