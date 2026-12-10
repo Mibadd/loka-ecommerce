@@ -1,0 +1,291 @@
+{
+  "brand": {
+    "name": "LOKA",
+    "tagline": "Simple finds. Modern everyday.",
+    "tagline_id": "Belanja Kurasi, Gaya Minimalis.",
+    "domain": "loka.id",
+    "theme": {
+      "style": "Clean Modern Minimalist",
+      "colors": {
+        "canvas": "#FAFAFA",
+        "surface": "#FFFFFF",
+        "surface_muted": "#F4F4F2",
+        "border": "#EAEAEA",
+        "ink_primary": "#111111",
+        "ink_secondary": "#6B7280",
+        "accent_primary": "#2A5C4E",
+        "accent_hover": "#1F463B",
+        "accent_coral": "#E05A47",
+        "success": "#15803D",
+        "warning": "#D97706",
+        "danger": "#DC2626"
+      },
+      "typography": {
+        "heading": "Plus Jakarta Sans",
+        "body": "Inter",
+        "mono": "JetBrains Mono"
+      }
+    },
+    "assets": {
+      "logo_wordmark": "assets/brand/loka-logo.svg",
+      "logo_icon": "assets/brand/loka-icon.svg",
+      "hero_banner": "assets/brand/loka-hero-banner.jpg"
+    }
+  },
+  "stores": [
+    {
+      "slug": "loka-essentials-official",
+      "name": "LOKA Essentials Official",
+      "tier": "OFFICIAL_STORE",
+      "city": "Jakarta Selatan",
+      "rating": 4.9,
+      "description": "Koleksi busana harian minimalis dengan bahan heavyweight cotton & linen pilihan."
+    },
+    {
+      "slug": "karya-denim-studio",
+      "name": "Karya Denim & Utility",
+      "tier": "POWER_MERCHANT",
+      "city": "Bandung",
+      "rating": 4.8,
+      "description": "Spesialis celana cargo, wide-leg selvedge denim, dan workwear lokal berkualitas ekspor."
+    },
+    {
+      "slug": "ruang-carry-goods",
+      "name": "Ruang Carry & Living",
+      "tier": "POWER_MERCHANT",
+      "city": "Tangerang Selatan",
+      "rating": 4.9,
+      "description": "Aksesori harian, tas kanvas, sneakers minimalis, dan perlengkapan gaya hidup modern."
+    }
+  ],
+  "categories": [
+    { "slug": "baju-atasan", "name": "Baju & Atasan", "icon": "shirt" },
+    { "slug": "outerwear", "name": "Outerwear & Jaket", "icon": "layers" },
+    { "slug": "celana-bawahan", "name": "Celana & Bawahan", "icon": "scissors" },
+    { "slug": "tas-aksesori", "name": "Tas & Aksesori", "icon": "shopping-bag" },
+    { "slug": "sepatu", "name": "Sepatu & Sneakers", "icon": "footprints" },
+    { "slug": "gaya-hidup", "name": "Gaya Hidup", "icon": "coffee" }
+  ],
+  "products": [
+    {
+      "sku_prefix": "LOKA-TEE-001",
+      "slug": "loka-heavyweight-boxy-tee-offwhite",
+      "name": "LOKA Heavyweight Boxy Tee — Off-White",
+      "store_slug": "loka-essentials-official",
+      "category_slug": "baju-atasan",
+      "price": 189000,
+      "compare_at_price": 229000,
+      "weight_gram": 320,
+      "rating": 4.9,
+      "sold_count": 1420,
+      "image": "assets/products/kaos-oversize-offwhite.jpg",
+      "description": "Kaos boxy oversize menggunakan 100% Cotton Combed 20s (250 GSM) yang kokoh, tidak menerawang, dengan potongan drop-shoulder kekinian.",
+      "variants": [
+        { "sku": "LOKA-TEE-001-OW-S", "color": "Off-White", "size": "S", "stock": 35, "price": 189000 },
+        { "sku": "LOKA-TEE-001-OW-M", "color": "Off-White", "size": "M", "stock": 60, "price": 189000 },
+        { "sku": "LOKA-TEE-001-OW-L", "color": "Off-White", "size": "L", "stock": 48, "price": 189000 },
+        { "sku": "LOKA-TEE-001-OW-XL", "color": "Off-White", "size": "XL", "stock": 22, "price": 199000 }
+      ]
+    },
+    {
+      "sku_prefix": "LOKA-SHR-002",
+      "slug": "loka-relaxed-linen-shirt-sage",
+      "name": "LOKA Relaxed Linen Shirt — Sage Green",
+      "store_slug": "loka-essentials-official",
+      "category_slug": "baju-atasan",
+      "price": 299000,
+      "compare_at_price": 349000,
+      "weight_gram": 280,
+      "rating": 4.9,
+      "sold_count": 875,
+      "image": "assets/products/kemeja-linen-sage.jpg",
+      "description": "Kemeja linen blend yang adem untuk iklim tropis Indonesia. Potongan relaxed-fit cocok dipakai kasual maupun semi-formal.",
+      "variants": [
+        { "sku": "LOKA-SHR-002-SG-S", "color": "Sage Green", "size": "S", "stock": 18, "price": 299000 },
+        { "sku": "LOKA-SHR-002-SG-M", "color": "Sage Green", "size": "M", "stock": 42, "price": 299000 },
+        { "sku": "LOKA-SHR-002-SG-L", "color": "Sage Green", "size": "L", "stock": 31, "price": 299000 },
+        { "sku": "LOKA-SHR-002-SG-XL", "color": "Sage Green", "size": "XL", "stock": 15, "price": 299000 }
+      ]
+    },
+    {
+      "sku_prefix": "LOKA-HDY-003",
+      "slug": "loka-boxy-pullover-hoodie-charcoal",
+      "name": "LOKA Boxy Pullover Hoodie — Washed Charcoal",
+      "store_slug": "loka-essentials-official",
+      "category_slug": "outerwear",
+      "price": 389000,
+      "compare_at_price": 459000,
+      "weight_gram": 650,
+      "rating": 4.8,
+      "sold_count": 640,
+      "image": "assets/products/hoodie-boxy-charcoal.jpg",
+      "description": "Hoodie boxy tanpa tali (no-drawstring) berbahan Cotton Fleece 330 GSM dengan efek washed charcoal yang clean dan modern.",
+      "variants": [
+        { "sku": "LOKA-HDY-003-CH-M", "color": "Washed Charcoal", "size": "M", "stock": 25, "price": 389000 },
+        { "sku": "LOKA-HDY-003-CH-L", "color": "Washed Charcoal", "size": "L", "stock": 40, "price": 389000 },
+        { "sku": "LOKA-HDY-003-CH-XL", "color": "Washed Charcoal", "size": "XL", "stock": 20, "price": 399000 }
+      ]
+    },
+    {
+      "sku_prefix": "LOKA-JKT-004",
+      "slug": "karya-canvas-workwear-jacket-sand",
+      "name": "Karya Canvas Workwear Jacket — Warm Sand",
+      "store_slug": "karya-denim-studio",
+      "category_slug": "outerwear",
+      "price": 449000,
+      "compare_at_price": 520000,
+      "weight_gram": 720,
+      "rating": 4.9,
+      "sold_count": 412,
+      "image": "assets/products/jaket-workwear-sand.jpg",
+      "description": "Chore jacket kanvas katun 12oz dengan saku patch simetris dan kancing matte tortoiseshell, siluet boxy tegas.",
+      "variants": [
+        { "sku": "LOKA-JKT-004-SD-M", "color": "Warm Sand", "size": "M", "stock": 14, "price": 449000 },
+        { "sku": "LOKA-JKT-004-SD-L", "color": "Warm Sand", "size": "L", "stock": 22, "price": 449000 },
+        { "sku": "LOKA-JKT-004-SD-XL", "color": "Warm Sand", "size": "XL", "stock": 12, "price": 459000 }
+      ]
+    },
+    {
+      "sku_prefix": "LOKA-CRG-005",
+      "slug": "karya-parachute-cargo-pants-olive",
+      "name": "Karya Parachute Cargo Pants — Olive Slate",
+      "store_slug": "karya-denim-studio",
+      "category_slug": "celana-bawahan",
+      "price": 329000,
+      "compare_at_price": 379000,
+      "weight_gram": 450,
+      "rating": 4.8,
+      "sold_count": 980,
+      "image": "assets/products/celana-cargo-olive.jpg",
+      "description": "Celana cargo wide-leg berbahan crinkle nylon-cotton ringan dengan stopper serut di pergelangan kaki dan saku utilitarian rapi.",
+      "variants": [
+        { "sku": "LOKA-CRG-005-OL-28", "color": "Olive Slate", "size": "28 (S)", "stock": 20, "price": 329000 },
+        { "sku": "LOKA-CRG-005-OL-30", "color": "Olive Slate", "size": "30 (M)", "stock": 38, "price": 329000 },
+        { "sku": "LOKA-CRG-005-OL-32", "color": "Olive Slate", "size": "32 (L)", "stock": 30, "price": 329000 },
+        { "sku": "LOKA-CRG-005-OL-34", "color": "Olive Slate", "size": "34 (XL)", "stock": 16, "price": 329000 }
+      ]
+    },
+    {
+      "sku_prefix": "LOKA-DNM-006",
+      "slug": "karya-wide-leg-selvedge-denim-indigo",
+      "name": "Karya Wide-Leg Selvedge Denim — Vintage Indigo",
+      "store_slug": "karya-denim-studio",
+      "category_slug": "celana-bawahan",
+      "price": 479000,
+      "compare_at_price": 549000,
+      "weight_gram": 680,
+      "rating": 4.9,
+      "sold_count": 530,
+      "image": "assets/products/celana-wide-denim.jpg",
+      "description": "Celana jeans wide-straight 13.5oz dengan wash indigo vintage yang natural tanpa robekan, nyaman dipakai sepanjang hari.",
+      "variants": [
+        { "sku": "LOKA-DNM-006-IN-28", "color": "Vintage Indigo", "size": "28", "stock": 15, "price": 479000 },
+        { "sku": "LOKA-DNM-006-IN-30", "color": "Vintage Indigo", "size": "30", "stock": 28, "price": 479000 },
+        { "sku": "LOKA-DNM-006-IN-32", "color": "Vintage Indigo", "size": "32", "stock": 24, "price": 479000 },
+        { "sku": "LOKA-DNM-006-IN-34", "color": "Vintage Indigo", "size": "34", "stock": 10, "price": 479000 }
+      ]
+    },
+    {
+      "sku_prefix": "LOKA-TRS-007",
+      "slug": "loka-relaxed-pleated-trousers-black",
+      "name": "LOKA Relaxed Pleated Trousers — Carbon Black",
+      "store_slug": "loka-essentials-official",
+      "category_slug": "celana-bawahan",
+      "price": 349000,
+      "compare_at_price": 399000,
+      "weight_gram": 420,
+      "rating": 4.9,
+      "sold_count": 760,
+      "image": "assets/products/celana-pleated-black.jpg",
+      "description": "Celana bahan semi-wool polyester dengan double pleat rapi di pinggang. Potongan ankle relaxed cocok untuk kerja maupun hangout.",
+      "variants": [
+        { "sku": "LOKA-TRS-007-BK-28", "color": "Carbon Black", "size": "28 (S)", "stock": 22, "price": 349000 },
+        { "sku": "LOKA-TRS-007-BK-30", "color": "Carbon Black", "size": "30 (M)", "stock": 44, "price": 349000 },
+        { "sku": "LOKA-TRS-007-BK-32", "color": "Carbon Black", "size": "32 (L)", "stock": 35, "price": 349000 },
+        { "sku": "LOKA-TRS-007-BK-34", "color": "Carbon Black", "size": "34 (XL)", "stock": 18, "price": 349000 }
+      ]
+    },
+    {
+      "sku_prefix": "LOKA-BAG-008",
+      "slug": "ruang-heavy-canvas-everyday-tote-ecru",
+      "name": "Ruang Heavy Canvas Everyday Tote — Ecru",
+      "store_slug": "ruang-carry-goods",
+      "category_slug": "tas-aksesori",
+      "price": 179000,
+      "compare_at_price": 215000,
+      "weight_gram": 350,
+      "rating": 4.9,
+      "sold_count": 1150,
+      "image": "assets/products/totebag-canvas-ecru.jpg",
+      "description": "Tote bag kanvas tebal 16oz dengan kompartemen laptop 15 inci, saku tumbler internal, dan jahitan bartack ekstra kuat.",
+      "variants": [
+        { "sku": "LOKA-BAG-008-EC-OS", "color": "Natural Ecru", "size": "One Size", "stock": 85, "price": 179000 }
+      ]
+    },
+    {
+      "sku_prefix": "LOKA-SNK-009",
+      "slug": "ruang-low-top-suede-sneakers-cream",
+      "name": "Ruang Low-Top Suede Sneakers — Cream Gum",
+      "store_slug": "ruang-carry-goods",
+      "category_slug": "sepatu",
+      "price": 549000,
+      "compare_at_price": 629000,
+      "weight_gram": 950,
+      "rating": 4.8,
+      "sold_count": 495,
+      "image": "assets/products/sneakers-minimal-cream.jpg",
+      "description": "Sneakers low-top minimalis berbahan suede & vegan leather warna krem dengan gum sole klasik yang empuk untuk mobilitas harian.",
+      "variants": [
+        { "sku": "LOKA-SNK-009-CR-39", "color": "Cream Gum", "size": "39", "stock": 12, "price": 549000 },
+        { "sku": "LOKA-SNK-009-CR-40", "color": "Cream Gum", "size": "40", "stock": 18, "price": 549000 },
+        { "sku": "LOKA-SNK-009-CR-41", "color": "Cream Gum", "size": "41", "stock": 25, "price": 549000 },
+        { "sku": "LOKA-SNK-009-CR-42", "color": "Cream Gum", "size": "42", "stock": 20, "price": 549000 },
+        { "sku": "LOKA-SNK-009-CR-43", "color": "Cream Gum", "size": "43", "stock": 14, "price": 549000 }
+      ]
+    },
+    {
+      "sku_prefix": "LOKA-TMB-010",
+      "slug": "ruang-insulated-matte-tumbler-obsidian",
+      "name": "Ruang Insulated Matte Tumbler 600ml — Obsidian",
+      "store_slug": "ruang-carry-goods",
+      "category_slug": "gaya-hidup",
+      "price": 229000,
+      "compare_at_price": 269000,
+      "weight_gram": 380,
+      "rating": 5.0,
+      "sold_count": 830,
+      "image": "assets/products/tumbler-matte-black.jpg",
+      "description": "Tumbler vacuum-insulated stainless steel 304 dengan lapisan powder-coated matte hitam. Menahan dingin hingga 24 jam & panas 12 jam.",
+      "variants": [
+        { "sku": "LOKA-TMB-010-OB-600", "color": "Obsidian Matte", "size": "600 ml", "stock": 70, "price": 229000 }
+      ]
+    }
+  ],
+  "vouchers": [
+    {
+      "code": "LOKABARU",
+      "type": "PERCENTAGE",
+      "value": 15,
+      "max_discount": 50000,
+      "min_purchase": 200000,
+      "scope": "PLATFORM"
+    },
+    {
+      "code": "GRATISONGKIR",
+      "type": "SHIPPING_FIXED",
+      "value": 25000,
+      "max_discount": 25000,
+      "min_purchase": 150000,
+      "scope": "PLATFORM"
+    },
+    {
+      "code": "HEMAT50K",
+      "type": "FIXED",
+      "value": 50000,
+      "max_discount": 50000,
+      "min_purchase": 450000,
+      "scope": "STORE",
+      "store_slug": "loka-essentials-official"
+    }
+  ]
+}

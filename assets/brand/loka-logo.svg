@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 220 56" fill="none">
+  <rect x="4" y="8" width="40" height="40" rx="10" fill="#111111"/>
+  <path d="M17 18V34H31" stroke="#FAFAFA" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="31" cy="21" r="3.5" fill="#2A5C4E"/>
+  <text x="58" y="38" font-family="'Plus Jakarta Sans', 'Inter', system-ui, sans-serif" font-size="30" font-weight="700" letter-spacing="0.14em" fill="#111111">LOKA</text>
+</svg>
