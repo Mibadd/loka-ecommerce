@@ -53,24 +53,36 @@ export function validateVoucher(
   }
   if (v.usedCount >= v.quota) return { ok: false, reason: VOUCHER_REASONS.quota };
   const isStoreContext = ctx.storeId !== undefined;
-  const scopeOk = isStoreContext ? v.scope === "STORE" && v.storeId === ctx.storeId : v.scope === "PLATFORM";
+  const scopeOk = isStoreContext
+    ? v.scope === "STORE" && v.storeId === ctx.storeId && v.discountType !== "SHIPPING_FIXED"
+    : v.scope === "PLATFORM";
   if (!scopeOk) return { ok: false, reason: VOUCHER_REASONS.scope };
   if (ctx.base < v.minPurchase) return { ok: false, reason: VOUCHER_REASONS.minPurchase(v.minPurchase) };
   return { ok: true };
 }
 
-/** Floor each share; leftover goes to the largest weight (first on ties). All-zero weights: all to index 0. */
-export function allocateProportionally(amount: number, weights: number[]): number[] {
+/**
+ * Floor each share, then hand the leftover to the largest weights first (first on ties).
+ * With `caps`, no share exceeds caps[i]; leftover flows to the next-largest uncapped index.
+ * Precondition with caps: amount <= sum(caps). All-zero weights: leftover goes to index 0 first.
+ */
+export function allocateProportionally(amount: number, weights: number[], caps?: number[]): number[] {
   if (weights.length === 0) return [];
   const sum = weights.reduce((s, w) => s + w, 0);
-  if (sum <= 0) return weights.map((_, i) => (i === 0 ? amount : 0));
-  const shares = weights.map((w) => Math.floor((amount * w) / sum));
-  const remainder = amount - shares.reduce((s, x) => s + x, 0);
-  let maxIdx = 0;
-  weights.forEach((w, i) => {
-    if (w > weights[maxIdx]) maxIdx = i;
-  });
-  shares[maxIdx] += remainder;
+  const capOf = (i: number) => (caps ? caps[i] : Infinity);
+  const shares = weights.map((w, i) =>
+    Math.min(sum > 0 ? Math.floor((amount * w) / sum) : 0, capOf(i)),
+  );
+  let leftover = amount - shares.reduce((s, x) => s + x, 0);
+  const order = weights.map((_, i) => i).sort((i, j) => weights[j] - weights[i] || i - j);
+  for (const i of order) {
+    if (leftover <= 0) break;
+    const add = Math.min(leftover, capOf(i) - shares[i]);
+    if (add > 0) {
+      shares[i] += add;
+      leftover -= add;
+    }
+  }
   return shares;
 }
 
@@ -92,9 +104,7 @@ export function priceCheckout(
     if (g.storeVoucher) {
       const res = validateVoucher(g.storeVoucher, { base: subtotal, storeId: g.storeId, now });
       if (!res.ok) errors.push({ code: g.storeVoucher.code, reason: res.reason });
-      else if (g.storeVoucher.discountType !== "SHIPPING_FIXED") {
-        storeDiscount = amountDiscount(g.storeVoucher, subtotal);
-      }
+      else storeDiscount = amountDiscount(g.storeVoucher, subtotal);
     }
     return {
       storeId: g.storeId,
@@ -121,11 +131,15 @@ export function priceCheckout(
         platformVoucher.maxDiscount ?? platformVoucher.discountValue,
         totalShipping,
       );
-      const parts = allocateProportionally(amount, orders.map((o) => o.shippingCost));
-      orders.forEach((o, i) => (o.shippingDiscount = Math.min(parts[i], o.shippingCost)));
+      const parts = allocateProportionally(
+        amount,
+        orders.map((o) => o.shippingCost),
+        orders.map((o) => o.shippingCost),
+      );
+      orders.forEach((o, i) => (o.shippingDiscount = parts[i]));
     } else {
       const amount = amountDiscount(platformVoucher, platformBase);
-      const parts = allocateProportionally(amount, bases);
+      const parts = allocateProportionally(amount, bases, bases);
       orders.forEach((o, i) => (o.platformDiscount = parts[i]));
     }
   }

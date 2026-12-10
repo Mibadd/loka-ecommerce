@@ -105,3 +105,57 @@ describe("validateVoucher", () => {
     expect(validateVoucher(LOKABARU, { base: 300000, now })).toEqual({ ok: true });
   });
 });
+
+describe("allocation invariants", () => {
+  it("sums to amount with and without caps", () => {
+    const sets: [number, number[]][] = [[2, [1, 1, 1]], [1499, [500, 500, 500]], [97, [3, 7, 11, 13]], [5, [0, 0, 0]], [1, [5, 5]]];
+    for (const [amt, w] of sets) {
+      const plain = allocateProportionally(amt, w);
+      expect(plain.reduce((a, b) => a + b, 0)).toBe(amt);
+      const caps = w.map((x) => Math.max(x, Math.ceil(amt / w.length)));
+      const capped = allocateProportionally(amt, w, caps);
+      expect(capped.reduce((a, b) => a + b, 0)).toBe(amt);
+      capped.forEach((x, i) => expect(x).toBeLessThanOrEqual(caps[i]));
+    }
+  });
+
+  it("shipping 1499 over [500,500,500] loses nothing", () => {
+    const v: VoucherRule = { ...GRATISONGKIR, discountValue: 1499, maxDiscount: null, minPurchase: 0 };
+    const r = priceCheckout([group("A", 1000, 500), group("B", 1000, 500), group("C", 1000, 500)], v, now);
+    const d = r.orders.map((o) => o.shippingDiscount);
+    expect(d.reduce((a, b) => a + b, 0)).toBe(1499);
+    d.forEach((x) => expect(x).toBeLessThanOrEqual(500));
+  });
+
+  it("platform FIXED never exceeds an order base; totals reconcile", () => {
+    const v: VoucherRule = { ...LOKABARU, discountType: "FIXED", discountValue: 100000, maxDiscount: null, minPurchase: 0 };
+    const r = priceCheckout([group("A", 1, 0), group("B", 99999, 0), group("C", 50000, 7000)], v, now);
+    expect(r.orders[0].platformDiscount).toBeLessThanOrEqual(1);
+    for (const o of r.orders) {
+      expect(o.total).toBe(o.subtotal + o.shippingCost - o.storeDiscount - o.platformDiscount - o.shippingDiscount);
+    }
+    expect(r.orders.reduce((s, o) => s + o.platformDiscount, 0)).toBe(100000);
+  });
+});
+
+describe("voucher scope and min purchase", () => {
+  const msg = "Voucher tidak berlaku untuk toko ini";
+  it("STORE SHIPPING_FIXED rejected as store voucher", () => {
+    const v: VoucherRule = { ...HEMAT50K, discountType: "SHIPPING_FIXED", minPurchase: 0 };
+    const r = priceCheckout([group("LKE", 500000, 18000, v)], null, now);
+    expect(r.errors).toEqual([{ code: "HEMAT50K", reason: msg }]);
+    expect(r.orders[0].storeDiscount + r.orders[0].shippingDiscount).toBe(0);
+  });
+  it("PLATFORM voucher as store voucher rejected", () => {
+    const r = priceCheckout([group("LKE", 500000, 18000, LOKABARU)], null, now);
+    expect(r.errors).toEqual([{ code: "LOKABARU", reason: msg }]);
+  });
+  it("platform minPurchase uses post-store-discount base", () => {
+    // 230000 - 50000 = 180000 < 200000
+    const store: VoucherRule = { ...HEMAT50K, minPurchase: 0 };
+    const r = priceCheckout([group("LKE", 230000, 0, store)], LOKABARU, now);
+    expect(r.orders[0].storeDiscount).toBe(50000);
+    expect(r.errors).toEqual([{ code: "LOKABARU", reason: "Minimal belanja Rp200.000" }]);
+    expect(r.orders[0].platformDiscount).toBe(0);
+  });
+});
