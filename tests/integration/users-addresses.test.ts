@@ -86,6 +86,16 @@ describe("addresses", () => {
     expect(list[0].isDefault).toBe(true);
   });
 
+  it("promotes the newest remaining address when the default is deleted", async () => {
+    const a = await createAddress(userId, addr());
+    await createAddress(userId, addr({ label: "Kantor" }));
+    const c = await createAddress(userId, addr({ label: "Kos" }));
+    await deleteAddress(userId, a.id);
+    const list = await listAddresses(userId);
+    expect(list.find((x) => x.isDefault)!.id).toBe(c.id);
+    expect(list.filter((x) => x.isDefault)).toHaveLength(1);
+  });
+
   it("supports a partial update that only sets isDefault", async () => {
     const a = await createAddress(userId, addr());
     const b = await createAddress(userId, addr({ label: "Kantor" }));

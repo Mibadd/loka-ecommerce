@@ -33,6 +33,7 @@ export async function getCart(userId: string): Promise<CartView> {
     where: { userId },
     include: {
       items: {
+        orderBy: { createdAt: "asc" },
         include: {
           variant: {
             include: {
@@ -48,6 +49,7 @@ export async function getCart(userId: string): Promise<CartView> {
   if (!cart || cart.items.length === 0) return { ...EMPTY, groups: [] };
 
   const groups = new Map<string, CartGroup>();
+  const latest = new Map<string, number>();
   let selectedSubtotal = 0;
   let selectedCount = 0;
   let totalCount = 0;
@@ -83,9 +85,10 @@ export async function getCart(userId: string): Promise<CartView> {
       groups.set(s.id, g);
     }
     g.items.push(line);
+    latest.set(s.id, Math.max(latest.get(s.id) ?? 0, it.createdAt.getTime()));
   }
-  // CartItem has no timestamp; order deterministically by store name.
-  const ordered = [...groups.values()].sort((a, b) => a.store.name.localeCompare(b.store.name));
+  // Groups ordered by their most recently added item.
+  const ordered = [...groups.values()].sort((a, b) => latest.get(b.store.id)! - latest.get(a.store.id)!);
   return { groups: ordered, selectedSubtotal, selectedCount, totalCount };
 }
 

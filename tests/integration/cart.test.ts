@@ -48,6 +48,17 @@ describe("cart service", () => {
     expect(cart.groups.map((g) => g.store.id).sort()).toEqual([tee.product.storeId, tote.product.storeId].sort());
   });
 
+  it("orders groups by most recent add", async () => {
+    const tee = await variant("LOKA-TEE-001-OW-M");
+    const tote = await variant("LOKA-BAG-008-EC-OS");
+    await addToCart(userId, tee.id, 1);
+    let cart = await addToCart(userId, tote.id, 1);
+    expect(cart.groups.map((g) => g.store.id)).toEqual([tote.product.storeId, tee.product.storeId]);
+    const other = await variant("LOKA-TEE-001-OW-L");
+    cart = await addToCart(userId, other.id, 1);
+    expect(cart.groups[0].store.id).toBe(tee.product.storeId);
+  });
+
   it("setStoreSelection excludes a store from the subtotal", async () => {
     const tee = await variant("LOKA-TEE-001-OW-M");
     const tote = await variant("LOKA-BAG-008-EC-OS");

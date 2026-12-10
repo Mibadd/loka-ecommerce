@@ -20,7 +20,7 @@ export const addressPatchSchema = addressSchema.partial();
 export type AddressInput = z.input<typeof addressSchema>;
 
 export async function listAddresses(userId: string): Promise<Address[]> {
-  return prisma.address.findMany({ where: { userId }, orderBy: [{ isDefault: "desc" }, { id: "asc" }] });
+  return prisma.address.findMany({ where: { userId }, orderBy: [{ isDefault: "desc" }, { createdAt: "asc" }] });
 }
 
 async function findOwned(userId: string, id: string) {
@@ -57,7 +57,7 @@ export async function deleteAddress(userId: string, id: string): Promise<void> {
   await prisma.$transaction(async (tx) => {
     await tx.address.delete({ where: { id } });
     if (current.isDefault) {
-      const next = await tx.address.findFirst({ where: { userId }, orderBy: { id: "desc" } });
+      const next = await tx.address.findFirst({ where: { userId }, orderBy: { createdAt: "desc" } });
       if (next) await tx.address.update({ where: { id: next.id }, data: { isDefault: true } });
     }
   });
