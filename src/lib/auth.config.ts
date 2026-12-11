@@ -2,7 +2,7 @@ import type { NextAuthConfig } from "next-auth";
 import type { Role } from "@prisma/client";
 import { jwtCallback, sessionCallback } from "@/lib/auth-callbacks-pure";
 
-const PROTECTED = ["/cart", "/checkout", "/payment", "/orders", "/account"];
+const PROTECTED = ["/cart", "/checkout", "/payment", "/orders", "/account", "/seller"];
 
 // Edge-safe: no Prisma / bcrypt imports here.
 export const authConfig = {
