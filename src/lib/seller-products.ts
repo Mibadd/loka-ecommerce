@@ -50,6 +50,12 @@ export const productInputSchema = z
     variants: z.array(variantInputSchema).min(1, "Minimal 1 varian").max(50, "Maksimal 50 varian"),
   })
   .superRefine((v, ctx) => {
+    const ids = new Set<string>();
+    v.variants.forEach((x, i) => {
+      if (x.id === undefined) return;
+      if (ids.has(x.id)) ctx.addIssue({ code: "custom", message: "Varian duplikat", path: ["variants", i, "id"] });
+      ids.add(x.id);
+    });
     const seen = new Set<string>();
     v.variants.forEach((x, i) => {
       const key = `${x.color ?? ""}\u0000${x.size ?? ""}`;
@@ -149,12 +155,34 @@ async function nextSkus(tx: Tx, storeId: string, count: number): Promise<string[
 
 const skuTaken = () => new AppError("SKU_TAKEN", "SKU sudah dipakai produk lain", 409);
 
+const uniqueTarget = (e: unknown): "sku" | "slug" | null => {
+  if (!(e instanceof Prisma.PrismaClientKnownRequestError) || e.code !== "P2002") return null;
+  const t = e.meta?.target;
+  const text = Array.isArray(t) ? t.join(",") : String(t ?? "");
+  if (text.includes("sku")) return "sku";
+  if (text.includes("slug")) return "slug";
+  return null;
+};
+
 export async function createProduct(storeId: string, input: unknown): Promise<{ id: string; slug: string }> {
   const data = productInputSchema.parse(input);
   if (data.variants.some((v) => v.id !== undefined)) {
     throw new AppError("VALIDATION_ERROR", "Varian baru tidak boleh punya id", 422);
   }
-  try {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await createOnce(storeId, data);
+    } catch (e) {
+      const target = uniqueTarget(e);
+      if (target === "sku") throw skuTaken();
+      if (target === "slug" && attempt < 2) continue;
+      throw e;
+    }
+  }
+}
+
+async function createOnce(storeId: string, data: ProductInput): Promise<{ id: string; slug: string }> {
+  {
     return await prisma.$transaction(async (tx) => {
       await assertCategory(tx, data.categoryId);
       const slug = await freeSlug(tx, data.name);
@@ -189,9 +217,6 @@ export async function createProduct(storeId: string, input: unknown): Promise<{ 
       });
       return product;
     });
-  } catch (e) {
-    if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002") throw skuTaken();
-    throw e;
   }
 }
 
@@ -218,6 +243,18 @@ export async function updateProduct(
         if (v.id !== undefined && !existingIds.has(v.id)) {
           throw new AppError("NOT_FOUND", "Varian tidak ditemukan", 404);
         }
+      }
+
+      // Pairs must stay unique across submitted rows and omitted rows kept for their history.
+      const keepIds = new Set(data.variants.flatMap((v) => (v.id ? [v.id] : [])));
+      const pairOf = (v: { color: string | null; size: string | null }) => `${v.color ?? ""}\u0000${v.size ?? ""}`;
+      const pairs = new Set(data.variants.map(pairOf));
+      for (const v of existing) {
+        if (keepIds.has(v.id) || (v._count.orderItems === 0 && v._count.cartItems === 0)) continue;
+        if (pairs.has(pairOf(v))) {
+          throw new AppError("VALIDATION_ERROR", "Kombinasi warna dan ukuran sudah ada pada varian lain", 422);
+        }
+        pairs.add(pairOf(v));
       }
 
       // Omitted variants: delete when unreferenced, otherwise just switch them off.
@@ -289,7 +326,7 @@ export async function updateProduct(
       });
     });
   } catch (e) {
-    if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002") throw skuTaken();
+    if (uniqueTarget(e) === "sku") throw skuTaken();
     throw e;
   }
 }

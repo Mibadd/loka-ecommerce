@@ -255,4 +255,52 @@ describe("seller products", () => {
     const items = await prisma.orderItem.findMany({ where: { variantId: { in: [m.id, l.id] } } });
     expect(items.map((i) => i.variantId)).toEqual([l.id]);
   });
+
+  it("rejects a new variant whose pair matches a retained inactive row, changing nothing", async () => {
+    const { id } = await createProduct(lkeId, baseInput());
+    const p = await load(id);
+    const m = p.variants.find((v) => v.size === "M")!;
+    const l = p.variants.find((v) => v.size === "L")!;
+    await addToCart(buyerId, l.id, 1);
+    await createCheckout(buyerId, { addressId, shipping: { [lkeId]: { courierCode: "jne", service: "REG" } } });
+    const dropL = await formOf(lkeId, id);
+    dropL.variants = dropL.variants.filter((v) => v.id === m.id);
+    await updateProduct(lkeId, id, dropL);
+    expect((await prisma.productVariant.findUniqueOrThrow({ where: { id: l.id } })).isActive).toBe(false);
+
+    const form = await formOf(lkeId, id);
+    form.variants = [
+      ...form.variants.filter((v) => v.id === m.id).map((v) => ({ ...v, stock: v.stock + 5 })),
+      { color: "Hitam", size: "L", price: 160_000, stock: 3, isActive: true } as never,
+    ];
+    const err = await expectAppError(updateProduct(lkeId, id, form), "VALIDATION_ERROR");
+    expect(err.status).toBe(422);
+    expect(err.message).toBe("Kombinasi warna dan ukuran sudah ada pada varian lain");
+    const rows = await prisma.productVariant.findMany({ where: { productId: id } });
+    expect(rows).toHaveLength(2);
+    expect(rows.find((r) => r.id === m.id)!.stock).toBe(60);
+  });
+
+  it("rejects a duplicate variant id", async () => {
+    const { id } = await createProduct(lkeId, baseInput());
+    const form = await formOf(lkeId, id);
+    form.variants = [form.variants[0], { ...form.variants[0], size: "XL" }];
+    await expect(updateProduct(lkeId, id, form)).rejects.toBeInstanceOf(ZodError);
+    await expect(updateProduct(lkeId, id, form)).rejects.toThrow(/Varian duplikat/);
+  });
+
+  it("a variant id from another store is NOT_FOUND", async () => {
+    const { id } = await createProduct(lkeId, baseInput());
+    const foreign = await prisma.productVariant.findFirstOrThrow({ where: { product: { storeId: kduId } } });
+    const form = await formOf(lkeId, id);
+    form.variants = [{ ...form.variants[0], id: foreign.id, stockSeen: foreign.stock }];
+    await expectAppError(updateProduct(lkeId, id, form), "NOT_FOUND");
+  });
+
+  it("updating a BANNED product with status ACTIVE gives PRODUCT_BANNED", async () => {
+    const { id } = await createProduct(lkeId, baseInput());
+    const form = await formOf(lkeId, id);
+    await prisma.product.update({ where: { id }, data: { status: "BANNED" } });
+    await expectAppError(updateProduct(lkeId, id, form), "PRODUCT_BANNED");
+  });
 });
