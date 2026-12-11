@@ -19,6 +19,7 @@ import {
 import { createSnapTransaction } from "@/lib/midtrans/client";
 import { invoiceNumber, paymentOrderId } from "@/lib/ids";
 import { transitionPayment } from "@/lib/payments";
+import { mapCheckoutTxError } from "@/lib/db-errors";
 
 export type UserAddress = Address;
 export type ShippingChoice = { courierCode: CourierCode; service: ServiceLevel };
@@ -209,6 +210,7 @@ export async function createCheckout(userId: string, input: CheckoutInput, now: 
     select: { fullName: true, email: true, phone: true },
   });
 
+  // Database failures (timeouts, deadlocks, CHECK violations) become CHECKOUT_BUSY / OUT_OF_STOCK.
   const created = await prisma.$transaction(
     async (tx) => {
       // 1. Lock the cart: a second concurrent checkout by the same buyer waits here, then sees EMPTY.
@@ -301,6 +303,9 @@ export async function createCheckout(userId: string, input: CheckoutInput, now: 
       if (plan.errors.length > 0) {
         throw new AppError("VOUCHER_INVALID", plan.errors[0].reason, 400, plan.errors);
       }
+      // Midtrans rejects a zero gross amount; refuse before anything is reserved.
+      const grossAmount = plan.groups.reduce((s, g) => s + g.order.total, 0);
+      if (grossAmount < 1) throw new AppError("VOUCHER_INVALID", "Total pembayaran tidak valid", 400);
 
       // 5. Reserve stock (rows are locked; CHECK (stock >= 0) is the last line of defence).
       for (const l of [...lines].sort((a, b) => (a.variantId < b.variantId ? -1 : 1))) {
@@ -312,7 +317,6 @@ export async function createCheckout(userId: string, input: CheckoutInput, now: 
       const seqNo = Number(seq);
       const midtransOrderId = paymentOrderId(seqNo, now);
       const expiredAt = new Date(now.getTime() + PAYMENT_EXPIRY_HOURS * 3600 * 1000);
-      const grossAmount = plan.groups.reduce((s, g) => s + g.order.total, 0);
       const payment = await tx.payment.create({
         data: { buyerId: userId, midtransOrderId, grossAmount: BigInt(grossAmount), status: "PENDING", expiredAt },
       });
@@ -400,7 +404,9 @@ export async function createCheckout(userId: string, input: CheckoutInput, now: 
       return { paymentId: payment.id, midtransOrderId, grossAmount, snapItems };
     },
     { timeout: 15000 },
-  );
+  ).catch((e: unknown) => {
+    throw mapCheckoutTxError(e);
+  });
 
   let snap: { token: string; redirectUrl: string };
   try {
@@ -413,16 +419,34 @@ export async function createCheckout(userId: string, input: CheckoutInput, now: 
     });
   } catch (e) {
     console.error(`[checkout] Snap transaction failed for ${created.midtransOrderId}`, e);
-    await prisma.$transaction(
-      (tx) =>
-        transitionPayment(
-          tx,
-          created.paymentId,
-          { payment: "CANCELLED", order: "CANCELLED" },
-          "Gagal membuat transaksi di gateway pembayaran",
-        ),
-      { timeout: 15000 },
-    );
+    try {
+      await prisma.$transaction(
+        async (tx) => {
+          const cancelled = await transitionPayment(
+            tx,
+            created.paymentId,
+            { payment: "CANCELLED", order: "CANCELLED" },
+            "Gagal membuat transaksi di gateway pembayaran",
+            undefined,
+            now,
+          );
+          if (!cancelled) return;
+          // Give the buyer their cart back; lines they re-added meanwhile win.
+          const items = await tx.orderItem.findMany({
+            where: { order: { paymentId: created.paymentId } },
+            select: { variantId: true, quantity: true },
+          });
+          const cart = await tx.cart.upsert({ where: { userId }, create: { userId }, update: {} });
+          await tx.cartItem.createMany({
+            skipDuplicates: true,
+            data: items.map((it) => ({ cartId: cart.id, variantId: it.variantId, quantity: it.quantity, isSelected: true })),
+          });
+        },
+        { timeout: 15000 },
+      );
+    } catch (cleanupError) {
+      console.error(`[checkout] cleanup after gateway failure failed for ${created.midtransOrderId}`, cleanupError);
+    }
     throw new AppError("PAYMENT_GATEWAY", "Gagal menghubungi gateway pembayaran. Silakan coba lagi.", 502);
   }
 

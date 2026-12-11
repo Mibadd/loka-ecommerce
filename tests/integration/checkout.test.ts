@@ -395,6 +395,51 @@ describe("checkout", () => {
     ]);
     expect(await stockOf("LOKA-TEE-001-OW-M")).toBe(60);
     expect(await usedCount("LOKABARU")).toBe(0);
+    // The buyer keeps their cart.
+    const cart = await getCart(buyerId);
+    expect(cart.groups).toHaveLength(1);
+    expect(cart.groups[0].items).toEqual([
+      expect.objectContaining({ variantId: teeM.id, quantity: 2, isSelected: true }),
+    ]);
+  });
+
+  it("gateway failure keeps a line the buyer re-added meanwhile (no duplicate)", async () => {
+    const teeM = await variant("LOKA-TEE-001-OW-M");
+    const tote = await variant("LOKA-BAG-008-EC-OS");
+    await addToCart(buyerId, teeM.id, 2);
+    await addToCart(buyerId, tote.id, 1);
+    snapMock.mockImplementationOnce(async () => {
+      await addToCart(buyerId, teeM.id, 1);
+      throw new Error("Midtrans Snap error 503");
+    });
+    await expectAppError(createCheckout(buyerId, { addressId, shipping: { [lkeId]: REG, [rclId]: REG } }), "PAYMENT_GATEWAY");
+    const items = (await getCart(buyerId)).groups.flatMap((g) => g.items);
+    expect(items).toHaveLength(2);
+    expect(items.find((i) => i.variantId === teeM.id)!.quantity).toBe(1);
+    expect(items.find((i) => i.variantId === tote.id)!.quantity).toBe(1);
+  });
+
+  it("rejects a zero grand total with VOUCHER_INVALID before reserving stock", async () => {
+    await prisma.voucher.createMany({
+      data: [
+        { code: "GRATIS100", scope: "STORE", storeId: lkeId, discountType: "FIXED", discountValue: 10_000_000, quota: 10 },
+        { code: "ONGKIRFULL", scope: "PLATFORM", discountType: "SHIPPING_FIXED", discountValue: 10_000_000, quota: 10 },
+      ],
+    });
+    const teeM = await variant("LOKA-TEE-001-OW-M");
+    await addToCart(buyerId, teeM.id, 1);
+    const err = await expectAppError(
+      createCheckout(buyerId, {
+        addressId,
+        shipping: { [lkeId]: REG },
+        storeVoucherCodes: { [lkeId]: "GRATIS100" },
+        platformVoucherCode: "ONGKIRFULL",
+      }),
+      "VOUCHER_INVALID",
+    );
+    expect(err.message).toBe("Total pembayaran tidak valid");
+    expect(await prisma.payment.count()).toBe(0);
+    expect(await stockOf("LOKA-TEE-001-OW-M")).toBe(60);
   });
 });
 

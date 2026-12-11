@@ -1,0 +1,367 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("@/lib/midtrans/client", async (orig) => {
+  const actual = await orig<typeof import("@/lib/midtrans/client")>();
+  return { ...actual, getTransactionStatus: vi.fn(actual.getTransactionStatus) };
+});
+
+import { resetDb } from "../setup/db";
+import { prisma } from "@/lib/prisma";
+import { AppError } from "@/lib/errors";
+import { addToCart } from "@/lib/cart";
+import { createCheckout, type ShippingChoice } from "@/lib/checkout";
+import { buildSignedNotification, getTransactionStatus } from "@/lib/midtrans/client";
+import { computeSignature } from "@/lib/midtrans/signature";
+import type { MidtransNotification } from "@/lib/midtrans/types";
+import {
+  applyPaymentNotification,
+  getPaymentForUser,
+  refreshPaymentFromGateway,
+  simulatePayment,
+} from "@/lib/payments";
+import { expireOverduePayments } from "@/lib/jobs/expire-orders";
+import { POST as webhookPOST } from "@/app/api/webhooks/midtrans/route";
+import { GET as cronGET } from "@/app/api/cron/expire-orders/route";
+
+process.env.MIDTRANS_MODE = "mock";
+
+const statusMock = vi.mocked(getTransactionStatus);
+const REG: ShippingChoice = { courierCode: "jne", service: "REG" };
+
+let buyerId: string;
+let addressId: string;
+let lkeId: string;
+let rclId: string;
+
+const variantId = async (sku: string) => (await prisma.productVariant.findUniqueOrThrow({ where: { sku } })).id;
+const stockOf = async (sku: string) => (await prisma.productVariant.findUniqueOrThrow({ where: { sku } })).stock;
+const usedCount = async (code: string) => (await prisma.voucher.findUniqueOrThrow({ where: { code } })).usedCount;
+const loadPayment = (id: string) =>
+  prisma.payment.findUniqueOrThrow({ where: { id }, include: { orders: { orderBy: { invoiceNumber: "asc" } } } });
+
+/** Two stores (tee x2 from LKE, tote x1 from RCL) with the LOKABARU platform voucher. */
+async function checkout(opts: { voucher?: boolean } = {}) {
+  await addToCart(buyerId, await variantId("LOKA-TEE-001-OW-M"), 2);
+  await addToCart(buyerId, await variantId("LOKA-BAG-008-EC-OS"), 1);
+  const res = await createCheckout(buyerId, {
+    addressId,
+    shipping: { [lkeId]: REG, [rclId]: REG },
+    ...(opts.voucher ? { platformVoucherCode: "LOKABARU" } : {}),
+  });
+  const payment = await prisma.payment.findUniqueOrThrow({ where: { id: res.paymentId } });
+  return { ...res, grossAmount: Number(payment.grossAmount), expiredAt: payment.expiredAt };
+}
+
+const notify = (p: { midtransOrderId: string; grossAmount: number }, transactionStatus: string, fraudStatus?: string) =>
+  buildSignedNotification({ orderId: p.midtransOrderId, grossAmount: p.grossAmount, transactionStatus, fraudStatus });
+
+async function expectAppError(p: Promise<unknown>, code: string): Promise<AppError> {
+  const err = await p.then(
+    () => null,
+    (e: unknown) => e,
+  );
+  expect(err).toBeInstanceOf(AppError);
+  expect((err as AppError).code).toBe(code);
+  return err as AppError;
+}
+
+describe("payments", () => {
+  beforeEach(async () => {
+    await resetDb();
+    statusMock.mockClear();
+    buyerId = (await prisma.user.findUniqueOrThrow({ where: { email: "buyer@loka.id" } })).id;
+    addressId = (await prisma.address.findFirstOrThrow({ where: { userId: buyerId, isDefault: true } })).id;
+    lkeId = (await prisma.store.findUniqueOrThrow({ where: { code: "LKE" } })).id;
+    rclId = (await prisma.store.findUniqueOrThrow({ where: { code: "RCL" } })).id;
+  });
+
+  it("settlement: payment SETTLEMENT with paidAt, every sub-order PAID, history appended", async () => {
+    const co = await checkout();
+    const n = { ...notify(co, "settlement"), transaction_id: "trx-123", payment_type: "bank_transfer" };
+    const res = await applyPaymentNotification(n);
+    expect(res).toEqual({ httpStatus: 200, result: "processed" });
+
+    const payment = await loadPayment(co.paymentId);
+    expect(payment.status).toBe("SETTLEMENT");
+    expect(payment.paidAt).toBeInstanceOf(Date);
+    expect(payment.midtransTransactionId).toBe("trx-123");
+    expect(payment.paymentType).toBe("bank_transfer");
+    expect(payment.rawResponse).toMatchObject({ order_id: co.midtransOrderId, transaction_status: "settlement" });
+    expect(payment.orders).toHaveLength(2);
+    for (const o of payment.orders) {
+      expect(o.status).toBe("PAID");
+      expect(o.paidAt).toBeInstanceOf(Date);
+      expect(o.statusHistory).toEqual([
+        { status: "PENDING_PAYMENT", at: expect.any(String) },
+        { status: "PAID", at: expect.any(String), note: expect.any(String) },
+      ]);
+    }
+    const logs = await prisma.webhookLog.findMany();
+    expect(logs).toHaveLength(1);
+    expect(logs[0]).toMatchObject({
+      midtransOrderId: co.midtransOrderId,
+      transactionStatus: "settlement",
+      signatureValid: true,
+      httpStatus: 200,
+    });
+  });
+
+  it("duplicate settlement is ignored: stock unchanged, one log row per call", async () => {
+    const co = await checkout();
+    await applyPaymentNotification(notify(co, "settlement"));
+    const stock = await stockOf("LOKA-TEE-001-OW-M");
+    const res = await applyPaymentNotification(notify(co, "settlement"));
+    expect(res).toEqual({ httpStatus: 200, result: "ignored" });
+    expect(await stockOf("LOKA-TEE-001-OW-M")).toBe(stock);
+    const payment = await loadPayment(co.paymentId);
+    for (const o of payment.orders) expect(o.statusHistory).toHaveLength(2);
+    expect(await prisma.webhookLog.count()).toBe(2);
+  });
+
+  it("wrong signature: 403, nothing changes, logged with signatureValid=false", async () => {
+    const co = await checkout();
+    const n = { ...notify(co, "settlement"), signature_key: "f".repeat(128) };
+    const res = await applyPaymentNotification(n);
+    expect(res).toEqual({ httpStatus: 403, result: "invalid_signature" });
+    expect((await loadPayment(co.paymentId)).status).toBe("PENDING");
+    const logs = await prisma.webhookLog.findMany();
+    expect(logs).toHaveLength(1);
+    expect(logs[0]).toMatchObject({ signatureValid: false, httpStatus: 403, midtransOrderId: co.midtransOrderId });
+  });
+
+  it("unknown order_id: 404 and logged", async () => {
+    await checkout();
+    const res = await applyPaymentNotification(notify({ midtransOrderId: "PAY-20990101-9999", grossAmount: 1000 }, "settlement"));
+    expect(res).toEqual({ httpStatus: 404, result: "not_found" });
+    const logs = await prisma.webhookLog.findMany();
+    expect(logs).toHaveLength(1);
+    expect(logs[0]).toMatchObject({ midtransOrderId: "PAY-20990101-9999", signatureValid: true, httpStatus: 404 });
+  });
+
+  it("gross_amount mismatch: 400 amount_mismatch, no status change, logged", async () => {
+    const co = await checkout();
+    const statusCode = "200";
+    const n: MidtransNotification = {
+      order_id: co.midtransOrderId,
+      status_code: statusCode,
+      gross_amount: "1.00",
+      signature_key: computeSignature(co.midtransOrderId, statusCode, "1.00", "mock-server-key"),
+      transaction_status: "settlement",
+    };
+    const res = await applyPaymentNotification(n);
+    expect(res).toEqual({ httpStatus: 400, result: "amount_mismatch" });
+    const payment = await loadPayment(co.paymentId);
+    expect(payment.status).toBe("PENDING");
+    expect(payment.orders.every((o) => o.status === "PENDING_PAYMENT")).toBe(true);
+    const logs = await prisma.webhookLog.findMany();
+    expect(logs).toHaveLength(1);
+    expect(logs[0]).toMatchObject({ signatureValid: true, httpStatus: 400 });
+  });
+
+  it("unknown transaction_status: 200 ignored and logged", async () => {
+    const co = await checkout();
+    const res = await applyPaymentNotification(notify(co, "authorize"));
+    expect(res).toEqual({ httpStatus: 200, result: "ignored" });
+    expect((await loadPayment(co.paymentId)).status).toBe("PENDING");
+    expect(await prisma.webhookLog.count()).toBe(1);
+  });
+
+  it("expire restores stock and voucher; a late settlement does not revive the orders", async () => {
+    const before = { tee: await stockOf("LOKA-TEE-001-OW-M"), tote: await stockOf("LOKA-BAG-008-EC-OS") };
+    const co = await checkout({ voucher: true });
+    expect(await usedCount("LOKABARU")).toBe(1);
+    expect(await stockOf("LOKA-TEE-001-OW-M")).toBe(before.tee - 2);
+
+    expect(await applyPaymentNotification(notify(co, "expire"))).toEqual({ httpStatus: 200, result: "processed" });
+    let payment = await loadPayment(co.paymentId);
+    expect(payment.status).toBe("EXPIRED");
+    expect(payment.orders.every((o) => o.status === "EXPIRED")).toBe(true);
+    expect(await stockOf("LOKA-TEE-001-OW-M")).toBe(before.tee);
+    expect(await stockOf("LOKA-BAG-008-EC-OS")).toBe(before.tote);
+    expect(await usedCount("LOKABARU")).toBe(0);
+
+    const late = await applyPaymentNotification(notify(co, "settlement"));
+    expect(late).toEqual({ httpStatus: 200, result: "late_settlement" });
+    payment = await loadPayment(co.paymentId);
+    expect(payment.status).toBe("EXPIRED");
+    expect(payment.paidAt).toBeNull();
+    expect(payment.orders.every((o) => o.status === "EXPIRED")).toBe(true);
+    expect(await stockOf("LOKA-TEE-001-OW-M")).toBe(before.tee);
+    const lateLog = await prisma.webhookLog.findFirstOrThrow({ where: { transactionStatus: "settlement" } });
+    expect(lateLog).toMatchObject({ note: "LATE_SETTLEMENT", httpStatus: 200, signatureValid: true });
+    expect(await prisma.webhookLog.count()).toBe(2);
+  });
+
+  it("capture + challenge holds the payment; a later settlement pays the orders", async () => {
+    const co = await checkout();
+    expect(await applyPaymentNotification(notify(co, "capture", "challenge"))).toEqual({ httpStatus: 200, result: "processed" });
+    let payment = await loadPayment(co.paymentId);
+    expect(payment.status).toBe("CHALLENGE");
+    expect(payment.orders.every((o) => o.status === "PENDING_PAYMENT")).toBe(true);
+
+    expect(await applyPaymentNotification(notify(co, "settlement"))).toEqual({ httpStatus: 200, result: "processed" });
+    payment = await loadPayment(co.paymentId);
+    expect(payment.status).toBe("SETTLEMENT");
+    expect(payment.orders.every((o) => o.status === "PAID")).toBe(true);
+  });
+
+  it("expireOverduePayments: 15-minute grace, restores stock, leaves paid payments alone", async () => {
+    const before = await stockOf("LOKA-TEE-001-OW-M");
+    const co = await checkout();
+    const plus = (min: number) => new Date(co.expiredAt.getTime() + min * 60_000);
+
+    expect(await expireOverduePayments(plus(5))).toBe(0);
+    expect((await loadPayment(co.paymentId)).status).toBe("PENDING");
+
+    const now = plus(16);
+    expect(await expireOverduePayments(now)).toBe(1);
+    const payment = await loadPayment(co.paymentId);
+    expect(payment.status).toBe("EXPIRED");
+    for (const o of payment.orders) {
+      expect(o.status).toBe("EXPIRED");
+      expect(o.statusHistory).toEqual([
+        { status: "PENDING_PAYMENT", at: expect.any(String) },
+        { status: "EXPIRED", at: now.toISOString(), note: "Batas waktu pembayaran habis" },
+      ]);
+    }
+    expect(await stockOf("LOKA-TEE-001-OW-M")).toBe(before);
+    expect(await expireOverduePayments(now)).toBe(0);
+
+    // A paid payment past its deadline is never touched.
+    const paid = await checkout();
+    await applyPaymentNotification(notify(paid, "settlement"));
+    const stockPaid = await stockOf("LOKA-TEE-001-OW-M");
+    expect(await expireOverduePayments(new Date(paid.expiredAt.getTime() + 60 * 60_000))).toBe(0);
+    expect((await loadPayment(paid.paymentId)).status).toBe("SETTLEMENT");
+    expect(await stockOf("LOKA-TEE-001-OW-M")).toBe(stockPaid);
+  });
+
+  it("getPaymentForUser: owner gets the view, anyone else NOT_FOUND", async () => {
+    const co = await checkout();
+    const view = await getPaymentForUser(buyerId, co.paymentId);
+    expect(view).toMatchObject({
+      id: co.paymentId,
+      midtransOrderId: co.midtransOrderId,
+      status: "PENDING",
+      grossAmount: co.grossAmount,
+      paidAt: null,
+      snapToken: co.snapToken,
+      mode: "mock",
+    });
+    expect(view.expiredAt).toEqual(co.expiredAt);
+    expect(view.orders).toHaveLength(2);
+    expect(view.orders.map((o) => o.storeName).sort()).toEqual(
+      (await prisma.store.findMany({ where: { id: { in: [lkeId, rclId] } } })).map((s) => s.name).sort(),
+    );
+    expect(view.orders.reduce((s, o) => s + o.total, 0)).toBe(co.grossAmount);
+    expect(view.orders.every((o) => o.status === "PENDING_PAYMENT" && o.invoiceNumber.startsWith("INV/"))).toBe(true);
+
+    const other = await prisma.user.create({ data: { email: "other@loka.id", fullName: "Orang Lain", role: "BUYER" } });
+    await expectAppError(getPaymentForUser(other.id, co.paymentId), "NOT_FOUND");
+    await expectAppError(getPaymentForUser(buyerId, "not-a-uuid"), "NOT_FOUND");
+    await expectAppError(getPaymentForUser(buyerId, "00000000-0000-4000-8000-000000000000"), "NOT_FOUND");
+  });
+
+  it("simulatePayment: owner only, settles or expires through the signed webhook path", async () => {
+    const co = await checkout();
+    const other = await prisma.user.create({ data: { email: "other@loka.id", fullName: "Orang Lain", role: "BUYER" } });
+    await expectAppError(simulatePayment(other.id, co.paymentId, "settlement"), "NOT_FOUND");
+    expect(await prisma.webhookLog.count()).toBe(0);
+
+    const res = await simulatePayment(buyerId, co.paymentId, "settlement");
+    expect(res.result).toBe("processed");
+    expect(res.payment.status).toBe("SETTLEMENT");
+    expect(res.payment.orders.every((o) => o.status === "PAID")).toBe(true);
+    expect(await prisma.webhookLog.count()).toBe(1);
+
+    const co2 = await checkout();
+    const exp = await simulatePayment(buyerId, co2.paymentId, "expire");
+    expect(exp.payment.status).toBe("EXPIRED");
+  });
+
+  describe("refreshPaymentFromGateway", () => {
+    const saved = { mode: process.env.MIDTRANS_MODE, key: process.env.MIDTRANS_SERVER_KEY };
+    afterEach(() => {
+      process.env.MIDTRANS_MODE = saved.mode;
+      process.env.MIDTRANS_SERVER_KEY = saved.key;
+    });
+
+    it("mock mode: returns the view without calling the gateway", async () => {
+      const co = await checkout();
+      const view = await refreshPaymentFromGateway(buyerId, co.paymentId);
+      expect(view.status).toBe("PENDING");
+      expect(statusMock).not.toHaveBeenCalled();
+    });
+
+    it("sandbox mode: applies the Status API body as a verified notification", async () => {
+      const co = await checkout();
+      const co2 = await checkout();
+      process.env.MIDTRANS_MODE = "sandbox";
+      process.env.MIDTRANS_SERVER_KEY = "SB-Mid-server-TEST";
+      statusMock.mockImplementationOnce(async (orderId) =>
+        buildSignedNotification({ orderId, grossAmount: co.grossAmount, transactionStatus: "settlement" }),
+      );
+      const view = await refreshPaymentFromGateway(buyerId, co.paymentId);
+      expect(statusMock).toHaveBeenCalledWith(co.midtransOrderId);
+      expect(view.mode).toBe("sandbox");
+      expect(view.status).toBe("SETTLEMENT");
+
+      // A body signed with another key is rejected like any forged webhook.
+      statusMock.mockImplementationOnce(async (orderId) => ({
+        ...buildSignedNotification({ orderId, grossAmount: co2.grossAmount, transactionStatus: "settlement" }),
+        signature_key: computeSignature(orderId, "200", `${co2.grossAmount}.00`, "wrong-key"),
+      }));
+      expect((await refreshPaymentFromGateway(buyerId, co2.paymentId)).status).toBe("PENDING");
+      expect(await prisma.webhookLog.count({ where: { signatureValid: false } })).toBe(1);
+
+      const other = await prisma.user.create({ data: { email: "other@loka.id", fullName: "Orang Lain", role: "BUYER" } });
+      statusMock.mockClear();
+      await expectAppError(refreshPaymentFromGateway(other.id, co2.paymentId), "NOT_FOUND");
+      expect(statusMock).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("routes", () => {
+    const savedSecret = process.env.CRON_SECRET;
+    afterEach(() => {
+      process.env.CRON_SECRET = savedSecret;
+    });
+
+    it("webhook route responds with { result } and the matching HTTP status", async () => {
+      const co = await checkout();
+      const post = (body: unknown) =>
+        webhookPOST(
+          new Request("http://localhost/api/webhooks/midtrans", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: typeof body === "string" ? body : JSON.stringify(body),
+          }),
+        );
+      const forged = await post({ ...notify(co, "settlement"), signature_key: "x" });
+      expect(forged.status).toBe(403);
+      expect(await forged.json()).toEqual({ result: "invalid_signature" });
+
+      const ok = await post(notify(co, "settlement"));
+      expect(ok.status).toBe(200);
+      expect(await ok.json()).toEqual({ result: "processed" });
+
+      const bad = await post("not json");
+      expect(bad.status).toBe(400);
+    });
+
+    it("cron route requires the bearer secret", async () => {
+      const get = (auth?: string) =>
+        cronGET(new Request("http://localhost/api/cron/expire-orders", { headers: auth ? { Authorization: auth } : {} }));
+      process.env.CRON_SECRET = "s3cret";
+      expect((await get()).status).toBe(401);
+      expect((await get("Bearer nope")).status).toBe(401);
+      const ok = await get("Bearer s3cret");
+      expect(ok.status).toBe(200);
+      expect(await ok.json()).toEqual({ expired: 0 });
+
+      process.env.CRON_SECRET = "";
+      expect((await get("Bearer ")).status).toBe(401);
+      expect((await get("Bearer undefined")).status).toBe(401);
+    });
+  });
+});

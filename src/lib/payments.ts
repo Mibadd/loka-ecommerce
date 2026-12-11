@@ -1,5 +1,16 @@
-import type { OrderStatus, PaymentStatus, Prisma } from "@prisma/client";
-import { canTransitionPayment } from "@/lib/midtrans/status";
+import { z } from "zod";
+import type { OrderStatus, PaymentStatus, Prisma, PrismaClient } from "@prisma/client";
+import { prisma } from "@/lib/prisma";
+import { AppError } from "@/lib/errors";
+import { canTransitionPayment, mapMidtransStatus } from "@/lib/midtrans/status";
+import { verifySignature } from "@/lib/midtrans/signature";
+import {
+  buildSignedNotification,
+  getMidtransMode,
+  getServerKey,
+  getTransactionStatus,
+} from "@/lib/midtrans/client";
+import type { MidtransNotification } from "@/lib/midtrans/types";
 
 const FAILURE_STATUSES: PaymentStatus[] = ["DENIED", "CANCELLED", "EXPIRED"];
 
@@ -14,6 +25,7 @@ type StatusEntry = { status: OrderStatus; at: string; note?: string };
  * - SETTLEMENT: payment.paidAt is set; orders become PAID with paidAt.
  * - Every order gets `{status, at, note}` appended to statusHistory; `status` itself only
  *   changes on orders that are still PENDING_PAYMENT.
+ * `now` stamps statusHistory and the default paidAt.
  */
 export async function transitionPayment(
   tx: Prisma.TransactionClient,
@@ -21,6 +33,7 @@ export async function transitionPayment(
   next: { payment: PaymentStatus; order: OrderStatus },
   note: string,
   meta?: { transactionId?: string; paymentType?: string; raw?: unknown; paidAt?: Date },
+  now: Date = new Date(),
 ): Promise<boolean> {
   // Serialize with any other writer of this payment (no-op if the caller already holds it).
   await tx.$queryRaw`SELECT id FROM payments WHERE id = ${paymentId}::uuid FOR UPDATE`;
@@ -30,7 +43,6 @@ export async function transitionPayment(
   });
   if (!payment || !canTransitionPayment(payment.status, next.payment)) return false;
 
-  const now = new Date();
   const paidAt = next.payment === "SETTLEMENT" ? (meta?.paidAt ?? now) : undefined;
   await tx.payment.update({
     where: { id: paymentId },
@@ -79,4 +91,179 @@ export async function transitionPayment(
     });
   }
   return true;
+}
+
+export type NotificationResult = {
+  httpStatus: 200 | 400 | 403 | 404;
+  result: "processed" | "ignored" | "invalid_signature" | "amount_mismatch" | "not_found" | "late_settlement";
+};
+
+// statusHistory notes per incoming payment status.
+const NOTES: Record<PaymentStatus, string> = {
+  PENDING: "Menunggu pembayaran",
+  CHALLENGE: "Pembayaran sedang ditinjau",
+  SETTLEMENT: "Pembayaran berhasil",
+  DENIED: "Pembayaran ditolak",
+  CANCELLED: "Pembayaran dibatalkan",
+  EXPIRED: "Batas waktu pembayaran habis",
+  REFUNDED: "Dana dikembalikan",
+};
+
+const str = (v: unknown): string => (typeof v === "string" ? v : v == null ? "" : String(v));
+
+async function writeWebhookLog(
+  db: PrismaClient | Prisma.TransactionClient,
+  n: MidtransNotification,
+  signatureValid: boolean,
+  httpStatus: number,
+  note: string | null,
+): Promise<void> {
+  await db.webhookLog.create({
+    data: {
+      midtransOrderId: str(n.order_id).slice(0, 100),
+      transactionStatus: str(n.transaction_status).slice(0, 50),
+      signatureValid,
+      httpStatus,
+      note,
+      payloadJson: n as unknown as Prisma.InputJsonValue,
+    },
+  });
+}
+
+/**
+ * Apply one Midtrans notification (webhook, Status API body or the dev simulator).
+ * Order: signature -> payment lookup -> gross amount -> status mapping -> locked transition.
+ * Writes exactly one webhook_logs row per call; where state changes, in the same transaction.
+ */
+export async function applyPaymentNotification(n: MidtransNotification): Promise<NotificationResult> {
+  if (!verifySignature(n, getServerKey())) {
+    await writeWebhookLog(prisma, n, false, 403, "INVALID_SIGNATURE");
+    return { httpStatus: 403, result: "invalid_signature" };
+  }
+
+  const payment = await prisma.payment.findUnique({
+    where: { midtransOrderId: str(n.order_id) },
+    select: { id: true, grossAmount: true },
+  });
+  if (!payment) {
+    await writeWebhookLog(prisma, n, true, 404, "NOT_FOUND");
+    return { httpStatus: 404, result: "not_found" };
+  }
+
+  // Midtrans sends "396000.00"; amounts are whole Rupiah.
+  if (Number(n.gross_amount) !== Number(payment.grossAmount)) {
+    await writeWebhookLog(prisma, n, true, 400, "AMOUNT_MISMATCH");
+    return { httpStatus: 400, result: "amount_mismatch" };
+  }
+
+  const next = mapMidtransStatus(str(n.transaction_status), typeof n.fraud_status === "string" ? n.fraud_status : undefined);
+  if (!next) {
+    await writeWebhookLog(prisma, n, true, 200, "UNKNOWN_STATUS");
+    return { httpStatus: 200, result: "ignored" };
+  }
+
+  try {
+    return await prisma.$transaction(
+      async (tx): Promise<NotificationResult> => {
+        const [row] = await tx.$queryRaw<{ status: PaymentStatus }[]>`
+          SELECT status::text AS status FROM payments WHERE id = ${payment.id}::uuid FOR UPDATE`;
+        if ((row.status === "EXPIRED" || row.status === "CANCELLED") && next.payment === "SETTLEMENT") {
+          // Money arrived after the reservation was released: never revive the orders.
+          await writeWebhookLog(tx, n, true, 200, "LATE_SETTLEMENT");
+          return { httpStatus: 200, result: "late_settlement" };
+        }
+        const applied = await transitionPayment(tx, payment.id, next, NOTES[next.payment], {
+          transactionId: typeof n.transaction_id === "string" ? n.transaction_id : undefined,
+          paymentType: typeof n.payment_type === "string" ? n.payment_type : undefined,
+          raw: n,
+        });
+        await writeWebhookLog(tx, n, true, 200, applied ? null : "DUPLICATE");
+        return { httpStatus: 200, result: applied ? "processed" : "ignored" };
+      },
+      { timeout: 15000 },
+    );
+  } catch (e) {
+    // The transaction rolled back its log row; keep a trace of the attempt, then let it surface (500 -> Midtrans retries).
+    await writeWebhookLog(prisma, n, true, 500, `ERROR: ${e instanceof Error ? e.message : String(e)}`.slice(0, 500)).catch(
+      () => undefined,
+    );
+    throw e;
+  }
+}
+
+export type PaymentView = {
+  id: string;
+  midtransOrderId: string;
+  status: PaymentStatus;
+  grossAmount: number;
+  expiredAt: Date;
+  paidAt: Date | null;
+  snapToken: string | null;
+  mode: "sandbox" | "mock";
+  orders: { id: string; invoiceNumber: string; storeName: string; status: OrderStatus; total: number }[];
+};
+
+const notFound = () => new AppError("NOT_FOUND", "Pembayaran tidak ditemukan", 404);
+
+/** The buyer's own payment, or NOT_FOUND (also for malformed ids and other buyers' payments). */
+export async function getPaymentForUser(userId: string, paymentId: string): Promise<PaymentView> {
+  if (!z.uuid().safeParse(paymentId).success) throw notFound();
+  const p = await prisma.payment.findFirst({
+    where: { id: paymentId, buyerId: userId },
+    include: { orders: { orderBy: { invoiceNumber: "asc" }, include: { store: { select: { name: true } } } } },
+  });
+  if (!p) throw notFound();
+  return {
+    id: p.id,
+    midtransOrderId: p.midtransOrderId,
+    status: p.status,
+    grossAmount: Number(p.grossAmount),
+    expiredAt: p.expiredAt,
+    paidAt: p.paidAt,
+    snapToken: p.snapToken,
+    mode: getMidtransMode(),
+    orders: p.orders.map((o) => ({
+      id: o.id,
+      invoiceNumber: o.invoiceNumber,
+      storeName: o.store.name,
+      status: o.status,
+      total: o.totalAmount,
+    })),
+  };
+}
+
+/**
+ * Ask Midtrans for the latest status (sandbox only) and apply it like a webhook, so the
+ * body's signature is verified too. Mock mode has no gateway: the view is returned as is.
+ */
+export async function refreshPaymentFromGateway(userId: string, paymentId: string): Promise<PaymentView> {
+  const view = await getPaymentForUser(userId, paymentId);
+  if (view.mode !== "sandbox") return view;
+  let body: MidtransNotification | null;
+  try {
+    body = await getTransactionStatus(view.midtransOrderId);
+  } catch (e) {
+    console.error(`[payments] Status API failed for ${view.midtransOrderId}`, e);
+    throw new AppError("PAYMENT_GATEWAY", "Gagal mengecek status pembayaran. Silakan coba lagi.", 502);
+  }
+  if (body) await applyPaymentNotification(body);
+  return getPaymentForUser(userId, paymentId);
+}
+
+export type SimulatedOutcome = "settlement" | "expire";
+
+/** Dev helper: sign a notification for the buyer's own payment and run it through the webhook path. */
+export async function simulatePayment(
+  userId: string,
+  paymentId: string,
+  outcome: SimulatedOutcome,
+): Promise<{ result: NotificationResult["result"]; payment: PaymentView }> {
+  const view = await getPaymentForUser(userId, paymentId);
+  const n = buildSignedNotification({
+    orderId: view.midtransOrderId,
+    grossAmount: view.grossAmount,
+    transactionStatus: outcome,
+  });
+  const { result } = await applyPaymentNotification(n);
+  return { result, payment: await getPaymentForUser(userId, paymentId) };
 }

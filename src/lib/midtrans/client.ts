@@ -29,6 +29,7 @@ export async function createSnapTransaction(p: {
 
   const res = await fetch(SNAP_URL, {
     method: 'POST',
+    signal: AbortSignal.timeout(10_000),
     headers: { 'Content-Type': 'application/json', Accept: 'application/json', Authorization: authHeader() },
     body: JSON.stringify({
       transaction_details: { order_id: p.orderId, gross_amount: p.grossAmount },
@@ -53,6 +54,7 @@ export async function getTransactionStatus(orderId: string): Promise<MidtransNot
   if (getMidtransMode() === 'mock') return null
   const res = await fetch(`${API_URL}/${encodeURIComponent(orderId)}/status`, {
     headers: { Accept: 'application/json', Authorization: authHeader() },
+    signal: AbortSignal.timeout(10_000),
   })
   if (res.status === 404) return null
   if (!res.ok) {
