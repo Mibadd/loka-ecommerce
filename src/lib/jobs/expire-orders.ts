@@ -3,11 +3,14 @@ import { transitionPayment } from "@/lib/payments";
 
 /** Webhooks may still be in flight right after expired_at; give Midtrans this long first. */
 export const EXPIRY_GRACE_MS = 15 * 60 * 1000;
+/** Oldest first; anything beyond this waits for the next run. */
+export const EXPIRY_BATCH_SIZE = 500;
 
 /**
  * Expire PENDING payments whose expired_at is more than 15 minutes ago: payment and orders
  * become EXPIRED and reserved stock / voucher usage are released. Each payment runs in its
- * own transaction; one failure does not stop the batch. Returns how many were expired.
+ * own transaction; one failure does not stop the batch. At most 500 per run, oldest first.
+ * Returns how many were expired.
  */
 export async function expireOverduePayments(now: Date = new Date()): Promise<number> {
   const cutoff = new Date(now.getTime() - EXPIRY_GRACE_MS);
@@ -15,6 +18,7 @@ export async function expireOverduePayments(now: Date = new Date()): Promise<num
     where: { status: "PENDING", expiredAt: { lt: cutoff } },
     select: { id: true },
     orderBy: { expiredAt: "asc" },
+    take: EXPIRY_BATCH_SIZE,
   });
 
   let expired = 0;

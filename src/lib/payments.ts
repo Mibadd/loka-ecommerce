@@ -9,6 +9,7 @@ import {
   getMidtransMode,
   getServerKey,
   getTransactionStatus,
+  isMockPaymentsDisabled,
 } from "@/lib/midtrans/client";
 import type { MidtransNotification } from "@/lib/midtrans/types";
 
@@ -94,8 +95,15 @@ export async function transitionPayment(
 }
 
 export type NotificationResult = {
-  httpStatus: 200 | 400 | 403 | 404;
-  result: "processed" | "ignored" | "invalid_signature" | "amount_mismatch" | "not_found" | "late_settlement";
+  httpStatus: 200 | 400 | 403 | 404 | 503;
+  result:
+    | "processed"
+    | "ignored"
+    | "invalid_signature"
+    | "amount_mismatch"
+    | "not_found"
+    | "late_settlement"
+    | "mock_disabled";
 };
 
 // statusHistory notes per incoming payment status.
@@ -109,7 +117,40 @@ const NOTES: Record<PaymentStatus, string> = {
   REFUNDED: "Dana dikembalikan",
 };
 
-const str = (v: unknown): string => (typeof v === "string" ? v : v == null ? "" : String(v));
+const FAILURE_FINAL: PaymentStatus[] = ["DENIED", "CANCELLED", "EXPIRED"];
+const MAX_LOGGED_PAYLOAD = 8 * 1024;
+
+const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
+
+/** Postgres text/jsonb rejects NUL and unpaired surrogates: drop NUL, replace lone surrogates. */
+const cleanText = (t: string): string => t.replaceAll("\u0000", "").replace(LONE_SURROGATE, "\uFFFD");
+
+function sanitizeJson(v: unknown): unknown {
+  if (typeof v === "string") return cleanText(v);
+  if (Array.isArray(v)) return v.map(sanitizeJson);
+  if (v && typeof v === "object") {
+    return Object.fromEntries(Object.entries(v).map(([k, val]) => [cleanText(k), sanitizeJson(val)]));
+  }
+  return v;
+}
+
+/** Untrusted payloads are stored only up to 8 KB: larger ones become `{ truncated, preview }`. */
+function boundedPayload(v: unknown): Prisma.InputJsonValue {
+  try {
+    const clean = sanitizeJson(v ?? null);
+    const json = JSON.stringify(clean) ?? "null";
+    if (json.length > MAX_LOGGED_PAYLOAD) {
+      return { truncated: true, preview: cleanText(json.slice(0, MAX_LOGGED_PAYLOAD)) };
+    }
+    return clean as Prisma.InputJsonValue;
+  } catch {
+    // e.g. absurdly deep nesting overflowing the stack
+    return { truncated: true, preview: "" };
+  }
+}
+
+const str = (v: unknown, max = Infinity): string =>
+  cleanText((typeof v === "string" ? v : v == null ? "" : String(v)).slice(0, max));
 
 async function writeWebhookLog(
   db: PrismaClient | Prisma.TransactionClient,
@@ -120,22 +161,42 @@ async function writeWebhookLog(
 ): Promise<void> {
   await db.webhookLog.create({
     data: {
-      midtransOrderId: str(n.order_id).slice(0, 100),
-      transactionStatus: str(n.transaction_status).slice(0, 50),
+      midtransOrderId: str(n.order_id, 100),
+      transactionStatus: str(n.transaction_status, 50),
       signatureValid,
       httpStatus,
       note,
-      payloadJson: n as unknown as Prisma.InputJsonValue,
+      // Only signed (genuine) notifications are kept whole.
+      payloadJson: signatureValid ? (sanitizeJson(n) as Prisma.InputJsonValue) : boundedPayload(n),
+    },
+  });
+}
+
+/** Webhook body that is not a JSON object: one bounded log row, nothing else. */
+export async function logInvalidWebhookPayload(body: unknown): Promise<void> {
+  await prisma.webhookLog.create({
+    data: {
+      midtransOrderId: "",
+      transactionStatus: "",
+      signatureValid: false,
+      httpStatus: 400,
+      note: "INVALID_PAYLOAD",
+      payloadJson: boundedPayload(body),
     },
   });
 }
 
 /**
  * Apply one Midtrans notification (webhook, Status API body or the dev simulator).
- * Order: signature -> payment lookup -> gross amount -> status mapping -> locked transition.
+ * Order: mock-in-production guard -> signature -> payment lookup -> gross amount -> status
+ * mapping -> locked transition.
  * Writes exactly one webhook_logs row per call; where state changes, in the same transaction.
  */
 export async function applyPaymentNotification(n: MidtransNotification): Promise<NotificationResult> {
+  if (isMockPaymentsDisabled()) {
+    await writeWebhookLog(prisma, n, false, 503, "MOCK_DISABLED");
+    return { httpStatus: 503, result: "mock_disabled" };
+  }
   if (!verifySignature(n, getServerKey())) {
     await writeWebhookLog(prisma, n, false, 403, "INVALID_SIGNATURE");
     return { httpStatus: 403, result: "invalid_signature" };
@@ -167,7 +228,7 @@ export async function applyPaymentNotification(n: MidtransNotification): Promise
       async (tx): Promise<NotificationResult> => {
         const [row] = await tx.$queryRaw<{ status: PaymentStatus }[]>`
           SELECT status::text AS status FROM payments WHERE id = ${payment.id}::uuid FOR UPDATE`;
-        if ((row.status === "EXPIRED" || row.status === "CANCELLED") && next.payment === "SETTLEMENT") {
+        if (FAILURE_FINAL.includes(row.status) && next.payment === "SETTLEMENT") {
           // Money arrived after the reservation was released: never revive the orders.
           await writeWebhookLog(tx, n, true, 200, "LATE_SETTLEMENT");
           return { httpStatus: 200, result: "late_settlement" };
@@ -175,9 +236,10 @@ export async function applyPaymentNotification(n: MidtransNotification): Promise
         const applied = await transitionPayment(tx, payment.id, next, NOTES[next.payment], {
           transactionId: typeof n.transaction_id === "string" ? n.transaction_id : undefined,
           paymentType: typeof n.payment_type === "string" ? n.payment_type : undefined,
-          raw: n,
+          raw: sanitizeJson(n),
         });
-        await writeWebhookLog(tx, n, true, 200, applied ? null : "DUPLICATE");
+        const note = applied ? null : row.status === next.payment ? "DUPLICATE" : "IGNORED";
+        await writeWebhookLog(tx, n, true, 200, note);
         return { httpStatus: 200, result: applied ? "processed" : "ignored" };
       },
       { timeout: 15000 },

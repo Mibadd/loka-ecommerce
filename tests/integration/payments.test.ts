@@ -116,6 +116,26 @@ describe("payments", () => {
     const payment = await loadPayment(co.paymentId);
     for (const o of payment.orders) expect(o.statusHistory).toHaveLength(2);
     expect(await prisma.webhookLog.count()).toBe(2);
+    expect((await prisma.webhookLog.findMany({ orderBy: { processedAt: "asc" } }))[1].note).toBe("DUPLICATE");
+
+    // A different, not-allowed transition is IGNORED (not DUPLICATE) and changes nothing.
+    expect(await applyPaymentNotification(notify(co, "expire"))).toEqual({ httpStatus: 200, result: "ignored" });
+    expect((await loadPayment(co.paymentId)).status).toBe("SETTLEMENT");
+    expect(await stockOf("LOKA-TEE-001-OW-M")).toBe(stock);
+    expect(await prisma.webhookLog.findFirstOrThrow({ where: { transactionStatus: "expire" } })).toMatchObject({ note: "IGNORED" });
+  });
+
+  it("settlement after DENIED is a late settlement too", async () => {
+    const co = await checkout();
+    expect(await applyPaymentNotification(notify(co, "deny"))).toEqual({ httpStatus: 200, result: "processed" });
+    const res = await applyPaymentNotification(notify(co, "settlement"));
+    expect(res).toEqual({ httpStatus: 200, result: "late_settlement" });
+    const payment = await loadPayment(co.paymentId);
+    expect(payment.status).toBe("DENIED");
+    expect(payment.orders.every((o) => o.status === "CANCELLED")).toBe(true);
+    expect(await prisma.webhookLog.findFirstOrThrow({ where: { transactionStatus: "settlement" } })).toMatchObject({
+      note: "LATE_SETTLEMENT",
+    });
   });
 
   it("wrong signature: 403, nothing changes, logged with signatureValid=false", async () => {
@@ -127,6 +147,54 @@ describe("payments", () => {
     const logs = await prisma.webhookLog.findMany();
     expect(logs).toHaveLength(1);
     expect(logs[0]).toMatchObject({ signatureValid: false, httpStatus: 403, midtransOrderId: co.midtransOrderId });
+  });
+
+  it("forged oversized payload: 403, stored payload truncated to 8 KB", async () => {
+    const co = await checkout();
+    const n = { ...notify(co, "settlement"), signature_key: "x", junk: "A".repeat(50 * 1024) };
+    expect(await applyPaymentNotification(n)).toEqual({ httpStatus: 403, result: "invalid_signature" });
+    const [log] = await prisma.webhookLog.findMany();
+    const stored = log.payloadJson as { truncated: boolean; preview: string };
+    expect(stored.truncated).toBe(true);
+    expect(stored.preview.length).toBe(8 * 1024);
+    expect((await loadPayment(co.paymentId)).status).toBe("PENDING");
+  });
+
+  it("forged payload with NUL characters: 403 and exactly one log row", async () => {
+    const co = await checkout();
+    const n = {
+      ...notify(co, "settlement"),
+      order_id: `${co.midtransOrderId}\u0000`,
+      signature_key: "x\u0000",
+      ["k\u0000"]: "v\u0000\uD800",
+    };
+    expect(await applyPaymentNotification(n)).toEqual({ httpStatus: 403, result: "invalid_signature" });
+    const logs = await prisma.webhookLog.findMany();
+    expect(logs).toHaveLength(1);
+    expect(logs[0].midtransOrderId).toBe(co.midtransOrderId);
+    expect(logs[0].payloadJson).toMatchObject({ k: "v\uFFFD", signature_key: "x" });
+  });
+
+  it("production with mock keys fails closed: 503 mock_disabled, nothing changes", async () => {
+    const co = await checkout();
+    vi.stubEnv("NODE_ENV", "production");
+    try {
+      const res = await applyPaymentNotification(notify(co, "settlement"));
+      expect(res).toEqual({ httpStatus: 503, result: "mock_disabled" });
+      const viaRoute = await webhookPOST(
+        new Request("http://localhost/api/webhooks/midtrans", { method: "POST", body: JSON.stringify(notify(co, "settlement")) }),
+      );
+      expect(viaRoute.status).toBe(503);
+      expect(await viaRoute.json()).toEqual({ result: "mock_disabled" });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+    const payment = await loadPayment(co.paymentId);
+    expect(payment.status).toBe("PENDING");
+    expect(payment.orders.every((o) => o.status === "PENDING_PAYMENT")).toBe(true);
+    const logs = await prisma.webhookLog.findMany();
+    expect(logs).toHaveLength(2);
+    expect(logs.every((l) => l.note === "MOCK_DISABLED" && l.httpStatus === 503)).toBe(true);
   });
 
   it("unknown order_id: 404 and logged", async () => {
@@ -279,6 +347,53 @@ describe("payments", () => {
     expect(exp.payment.status).toBe("EXPIRED");
   });
 
+  describe("concurrency", () => {
+    it("two parallel settlements: one processed, one ignored, both logged", async () => {
+      const co = await checkout();
+      const stock = await stockOf("LOKA-TEE-001-OW-M");
+      const results = await Promise.all([
+        applyPaymentNotification(notify(co, "settlement")),
+        applyPaymentNotification(notify(co, "settlement")),
+      ]);
+      expect(results.map((r) => r.result).sort()).toEqual(["ignored", "processed"]);
+      expect(await stockOf("LOKA-TEE-001-OW-M")).toBe(stock);
+      const payment = await loadPayment(co.paymentId);
+      expect(payment.status).toBe("SETTLEMENT");
+      for (const o of payment.orders) expect(o.statusHistory).toHaveLength(2);
+      expect(await prisma.webhookLog.count()).toBe(2);
+    });
+
+    it.each([["webhook first"], ["expiry first"]])(
+      "settlement racing the expiry job (%s): PAID with stock reserved, or EXPIRED with LATE_SETTLEMENT",
+      async (order) => {
+        const before = await stockOf("LOKA-TEE-001-OW-M");
+        const co = await checkout();
+        const reserved = await stockOf("LOKA-TEE-001-OW-M");
+        const runExpiry = () => expireOverduePayments(new Date(co.expiredAt.getTime() + 16 * 60_000));
+        const runWebhook = () => applyPaymentNotification(notify(co, "settlement"));
+        const [n, expired] =
+          order === "webhook first"
+            ? await Promise.all([runWebhook(), runExpiry()])
+            : await Promise.all([runExpiry(), runWebhook()]).then(([e, w]) => [w, e] as const);
+        const payment = await loadPayment(co.paymentId);
+        if (payment.status === "SETTLEMENT") {
+          expect(expired).toBe(0);
+          expect(n.result).toBe("processed");
+          expect(payment.orders.every((o) => o.status === "PAID")).toBe(true);
+          expect(await stockOf("LOKA-TEE-001-OW-M")).toBe(reserved);
+        } else {
+          expect(payment.status).toBe("EXPIRED");
+          expect(expired).toBe(1);
+          expect(n.result).toBe("late_settlement");
+          expect(payment.orders.every((o) => o.status === "EXPIRED")).toBe(true);
+          expect(await stockOf("LOKA-TEE-001-OW-M")).toBe(before);
+          expect(await prisma.webhookLog.count({ where: { note: "LATE_SETTLEMENT" } })).toBe(1);
+        }
+        console.info(`[race] ${order} -> ${payment.status}`);
+      },
+    );
+  });
+
   describe("refreshPaymentFromGateway", () => {
     const saved = { mode: process.env.MIDTRANS_MODE, key: process.env.MIDTRANS_SERVER_KEY };
     afterEach(() => {
@@ -347,6 +462,18 @@ describe("payments", () => {
 
       const bad = await post("not json");
       expect(bad.status).toBe(400);
+      expect(await bad.json()).toEqual({ result: "invalid_payload" });
+      const arr = await post([1, 2]);
+      expect(arr.status).toBe(400);
+      const huge = await post("x".repeat(40 * 1024));
+      expect(huge.status).toBe(400);
+      const invalid = await prisma.webhookLog.findMany({ where: { note: "INVALID_PAYLOAD" }, orderBy: { processedAt: "asc" } });
+      expect(invalid).toHaveLength(3);
+      expect(invalid.every((l) => l.httpStatus === 400 && l.midtransOrderId === "" && l.transactionStatus === "")).toBe(true);
+      expect(invalid[0].payloadJson).toBe("not json");
+      expect(invalid[1].payloadJson).toEqual([1, 2]);
+      expect(invalid[2].payloadJson).toMatchObject({ truncated: true });
+      expect(await prisma.webhookLog.count()).toBe(5);
     });
 
     it("cron route requires the bearer secret", async () => {

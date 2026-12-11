@@ -419,6 +419,24 @@ describe("checkout", () => {
     expect(items.find((i) => i.variantId === tote.id)!.quantity).toBe(1);
   });
 
+  it("production with mock payments refuses checkout before reserving anything", async () => {
+    const teeM = await variant("LOKA-TEE-001-OW-M");
+    await addToCart(buyerId, teeM.id, 2);
+    vi.stubEnv("NODE_ENV", "production");
+    try {
+      const err = await expectAppError(createCheckout(buyerId, { addressId, shipping: { [lkeId]: REG } }), "PAYMENT_GATEWAY");
+      expect(err.status).toBe(503);
+      expect(err.message).toBe("Pembayaran belum dikonfigurasi");
+    } finally {
+      vi.unstubAllEnvs();
+    }
+    expect(snapMock).not.toHaveBeenCalled();
+    expect(await prisma.payment.count()).toBe(0);
+    expect(await prisma.order.count()).toBe(0);
+    expect(await stockOf("LOKA-TEE-001-OW-M")).toBe(60);
+    expect((await getCart(buyerId)).groups[0].items[0].quantity).toBe(2);
+  });
+
   it("rejects a zero grand total with VOUCHER_INVALID before reserving stock", async () => {
     await prisma.voucher.createMany({
       data: [

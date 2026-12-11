@@ -16,7 +16,7 @@ import {
   type PricingError,
   type VoucherRule,
 } from "@/lib/pricing";
-import { createSnapTransaction } from "@/lib/midtrans/client";
+import { createSnapTransaction, isMockPaymentsDisabled } from "@/lib/midtrans/client";
 import { invoiceNumber, paymentOrderId } from "@/lib/ids";
 import { transitionPayment } from "@/lib/payments";
 import { mapCheckoutTxError } from "@/lib/db-errors";
@@ -204,6 +204,10 @@ type SnapItem = { id: string; price: number; quantity: number; name: string };
  * come from the database and the simulator; nothing numeric is taken from the client.
  */
 export async function createCheckout(userId: string, input: CheckoutInput, now: Date = new Date()): Promise<CheckoutResult> {
+  if (isMockPaymentsDisabled()) {
+    // Production without a real Midtrans key: refuse before anything is reserved.
+    throw new AppError("PAYMENT_GATEWAY", "Pembayaran belum dikonfigurasi", 503);
+  }
   const address = await findOwnedAddress(userId, input.addressId);
   const user = await prisma.user.findUniqueOrThrow({
     where: { id: userId },

@@ -3,6 +3,9 @@ import { requireUser } from "@/lib/session";
 import { simulatePayment } from "@/lib/payments";
 import { toResponse } from "@/lib/errors";
 
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
 const bodySchema = z.object({
   paymentId: z.string().min(1),
   outcome: z.enum(["settlement", "expire"]),

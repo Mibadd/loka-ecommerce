@@ -10,6 +10,14 @@ export function getMidtransMode(): 'sandbox' | 'mock' {
   return 'sandbox'
 }
 
+/**
+ * Mock mode signs with a public, hard-coded key. In a production build that would let anyone
+ * forge a settlement, so payments fail closed there until a real server key is configured.
+ */
+export function isMockPaymentsDisabled(): boolean {
+  return process.env.NODE_ENV === 'production' && getMidtransMode() === 'mock'
+}
+
 export function getServerKey(): string {
   return getMidtransMode() === 'mock' ? 'mock-server-key' : (process.env.MIDTRANS_SERVER_KEY as string)
 }

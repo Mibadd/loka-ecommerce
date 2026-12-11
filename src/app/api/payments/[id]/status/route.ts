@@ -2,6 +2,9 @@ import { requireUser } from "@/lib/session";
 import { getPaymentForUser } from "@/lib/payments";
 import { toResponse } from "@/lib/errors";
 
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
 type Ctx = { params: Promise<{ id: string }> };
 
 export async function GET(_req: Request, { params }: Ctx) {

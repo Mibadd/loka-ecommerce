@@ -1,6 +1,9 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { expireOverduePayments } from "@/lib/jobs/expire-orders";
 
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
 const digest = (s: string) => createHash("sha256").update(s).digest();
 
 function authorized(req: Request): boolean {
