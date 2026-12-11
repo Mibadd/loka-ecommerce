@@ -1,7 +1,8 @@
+import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import type { Metadata } from "next";
 import { auth } from "@/lib/auth";
-import { safeCallbackUrl } from "@/lib/safe-redirect";
+import { originFromHeaders, safeCallbackUrl } from "@/lib/safe-redirect";
 import { AuthLink, AuthShell } from "@/components/auth/AuthShell";
 import { GoogleButton } from "@/components/auth/GoogleButton";
 import { LoginForm } from "@/components/auth/LoginForm";
@@ -19,7 +20,7 @@ export default async function LoginPage({
   searchParams: Promise<{ error?: string; callbackUrl?: string }>;
 }) {
   const sp = await searchParams;
-  const callbackUrl = safeCallbackUrl(sp.callbackUrl);
+  const callbackUrl = safeCallbackUrl(sp.callbackUrl, originFromHeaders(await headers()));
   if ((await auth())?.user?.id) redirect(callbackUrl);
   const error = sp.error ? (ERRORS[sp.error] ?? "Terjadi kesalahan saat masuk. Silakan coba lagi.") : null;
   const google = !!process.env.AUTH_GOOGLE_ID;

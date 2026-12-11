@@ -1,7 +1,8 @@
+import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import type { Metadata } from "next";
 import { auth } from "@/lib/auth";
-import { safeCallbackUrl } from "@/lib/safe-redirect";
+import { originFromHeaders, safeCallbackUrl } from "@/lib/safe-redirect";
 import { AuthLink, AuthShell } from "@/components/auth/AuthShell";
 import { GoogleButton } from "@/components/auth/GoogleButton";
 import { RegisterForm } from "@/components/auth/RegisterForm";
@@ -9,7 +10,7 @@ import { RegisterForm } from "@/components/auth/RegisterForm";
 export const metadata: Metadata = { title: "Daftar — LOKA" };
 
 export default async function RegisterPage({ searchParams }: { searchParams: Promise<{ callbackUrl?: string }> }) {
-  const callbackUrl = safeCallbackUrl((await searchParams).callbackUrl);
+  const callbackUrl = safeCallbackUrl((await searchParams).callbackUrl, originFromHeaders(await headers()));
   if ((await auth())?.user?.id) redirect(callbackUrl);
   const google = !!process.env.AUTH_GOOGLE_ID;
   const loginHref = `/login?callbackUrl=${encodeURIComponent(callbackUrl)}`;

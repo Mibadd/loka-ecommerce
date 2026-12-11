@@ -26,6 +26,11 @@ export type CartView = { groups: CartGroup[]; selectedSubtotal: number; selected
 const quantitySchema = z.number().int().min(1);
 const uuid = z.uuid();
 
+/** A cart line can be bought: variant active, product ACTIVE, at least one unit in stock. */
+export function isPurchasable(v: { isActive: boolean; stock: number }, productStatus: string): boolean {
+  return v.isActive && productStatus === "ACTIVE" && v.stock > 0;
+}
+
 const EMPTY: CartView = { groups: [], selectedSubtotal: 0, selectedCount: 0, totalCount: 0 };
 
 export async function getCart(userId: string): Promise<CartView> {
@@ -56,7 +61,7 @@ export async function getCart(userId: string): Promise<CartView> {
   for (const it of cart.items) {
     const v = it.variant;
     const p = v.product;
-    const isAvailable = v.isActive && p.status === "ACTIVE" && v.stock > 0;
+    const isAvailable = isPurchasable(v, p.status);
     const isSelected = isAvailable && it.isSelected;
     const line: CartLine = {
       id: it.id,
@@ -99,7 +104,7 @@ export async function addToCart(userId: string, variantId: string, quantity: num
     ? await prisma.productVariant.findUnique({ where: { id: variantId }, include: { product: { select: { status: true } } } })
     : null;
   if (!variant) throw new AppError("NOT_FOUND", "Varian produk tidak ditemukan", 404);
-  if (!variant.isActive || variant.product.status !== "ACTIVE" || variant.stock <= 0) {
+  if (!isPurchasable(variant, variant.product.status)) {
     throw new AppError("OUT_OF_STOCK", "Stok produk habis", 409);
   }
   // Concurrent first adds can collide on the unique cart (userId) or (cartId, variantId); retry re-reads.
@@ -146,7 +151,7 @@ export async function updateCartItem(
     data.quantity = item.variant.stock > 0 ? Math.min(q.data, item.variant.stock) : q.data;
   }
   if (patch.isSelected !== undefined) {
-    const available = item.variant.isActive && item.variant.product.status === "ACTIVE" && item.variant.stock > 0;
+    const available = isPurchasable(item.variant, item.variant.product.status);
     data.isSelected = patch.isSelected && available;
   }
   if (Object.keys(data).length > 0) await prisma.cartItem.update({ where: { id: itemId }, data });

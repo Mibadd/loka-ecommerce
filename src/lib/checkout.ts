@@ -2,7 +2,7 @@ import { z } from "zod";
 import type { Address, Prisma, PrismaClient, Voucher } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { AppError } from "@/lib/errors";
-import { getCart, type CartGroup } from "@/lib/cart";
+import { getCart, isPurchasable, type CartGroup } from "@/lib/cart";
 import {
   getShippingOptions,
   type CourierCode,
@@ -58,7 +58,15 @@ export const PAYMENT_EXPIRY_HOURS = 24;
 type Db = PrismaClient | Prisma.TransactionClient;
 type Place = { city: string; province: string };
 
-const emptyError = () => new AppError("EMPTY", "Tidak ada produk yang dipilih untuk checkout", 400);
+const emptyError = (soldOut = false) =>
+  new AppError(
+    "EMPTY",
+    soldOut ? "Produk yang dipilih sudah habis atau tidak tersedia" : "Tidak ada produk yang dipilih untuk checkout",
+    400,
+  );
+
+/** Quote and checkout price store groups in the same (store id) order. */
+const byStoreId = <T extends { store: { id: string } }>(a: T, b: T) => (a.store.id < b.store.id ? -1 : a.store.id > b.store.id ? 1 : 0);
 
 async function findOwnedAddress(userId: string, addressId: string): Promise<Address> {
   const address = z.uuid().safeParse(addressId).success
@@ -171,7 +179,8 @@ export async function buildCheckoutQuote(userId: string, input: Partial<Checkout
   const cart = await getCart(userId);
   const groups = cart.groups
     .map((g) => ({ ...g, items: g.items.filter((i) => i.isSelected && i.isAvailable) }))
-    .filter((g) => g.items.length > 0);
+    .filter((g) => g.items.length > 0)
+    .sort(byStoreId);
 
   const vouchers = await resolveVouchers(prisma, groups.map((g) => g.store.id), input);
   const plan = planGroups(
@@ -246,7 +255,7 @@ export async function createCheckout(userId: string, input: CheckoutInput, now: 
         FOR UPDATE OF v`;
       const lockedById = new Map(locked.map((r) => [r.id, r]));
 
-      const lines = cartItems.map((ci) => {
+      const all = cartItems.map((ci) => {
         const v = lockedById.get(ci.variantId)!;
         const p = ci.variant.product;
         return {
@@ -255,7 +264,7 @@ export async function createCheckout(userId: string, input: CheckoutInput, now: 
           sku: v.sku,
           unitPrice: v.price,
           stock: v.stock,
-          isActive: v.isActive && v.productStatus === "ACTIVE",
+          isAvailable: isPurchasable(v, v.productStatus),
           quantity: ci.quantity,
           productName: p.name,
           variantLabel: [ci.variant.color, ci.variant.size].filter(Boolean).join(" / "),
@@ -265,15 +274,17 @@ export async function createCheckout(userId: string, input: CheckoutInput, now: 
         };
       });
 
-      // 3. Availability and stock.
-      if (!lines.some((l) => l.isActive)) throw emptyError();
+      // 3. Availability and stock. Sold-out / inactive lines are skipped (the cart and the
+      //    quote already treat them as unselected) and stay in the cart.
+      const lines = all.filter((l) => l.isAvailable);
+      if (lines.length === 0) throw emptyError(true);
       const shortages = lines
-        .filter((l) => !l.isActive || l.stock < l.quantity)
+        .filter((l) => l.stock < l.quantity)
         .map((l) => ({
           variantId: l.variantId,
           name: l.variantLabel ? `${l.productName} (${l.variantLabel})` : l.productName,
           requested: l.quantity,
-          available: l.isActive ? l.stock : 0,
+          available: l.stock,
         }));
       if (shortages.length > 0) {
         throw new AppError("OUT_OF_STOCK", "Stok tidak mencukupi untuk beberapa produk", 409, shortages);
@@ -286,7 +297,7 @@ export async function createCheckout(userId: string, input: CheckoutInput, now: 
         g.lines.push(l);
         groupMap.set(l.store.id, g);
       }
-      const groups = [...groupMap.values()];
+      const groups = [...groupMap.values()].sort(byStoreId);
       const vouchers = await resolveVouchers(tx, groups.map((g) => g.store.id), input);
       const plan = planGroups(
         groups.map((g) => ({ storeId: g.store.id, origin: g.store, items: g.lines })),

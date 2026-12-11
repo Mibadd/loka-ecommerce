@@ -12,8 +12,10 @@ export const authConfig = {
   callbacks: {
     authorized({ auth, request: { nextUrl } }) {
       const isProtected = PROTECTED.some((p) => nextUrl.pathname === p || nextUrl.pathname.startsWith(p + "/"));
-      if (!isProtected) return true;
-      return !!auth?.user;
+      if (!isProtected || auth?.user) return true;
+      // Relative callbackUrl: the login page only honours same-origin paths.
+      const back = encodeURIComponent(nextUrl.pathname + nextUrl.search);
+      return Response.redirect(new URL(`/login?callbackUrl=${back}`, nextUrl), 307);
     },
     jwt({ token, user }) {
       return jwtCallback(token as { id?: string; role?: Role }, user as { id?: string; role?: Role } | undefined);

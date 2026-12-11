@@ -76,6 +76,8 @@ describe("checkout", () => {
     expect(quote.errors).toEqual([]);
     expect(quote.groups).toHaveLength(2);
     expect(quote.groups.every((g) => g.priced !== null && g.selectedShipping !== null)).toBe(true);
+    // Quote and checkout plan store groups in the same order (store id).
+    expect(quote.groups.map((g) => g.store.id)).toEqual([lkeId, rclId].sort());
 
     const before = Date.now();
     const res = await createCheckout(buyerId, input);
@@ -209,7 +211,7 @@ describe("checkout", () => {
     expect(Number(payment.grossAmount)).toBe(189000 + order.shippingCost);
   });
 
-  it("last unit race: exactly one buyer wins, the other gets OUT_OF_STOCK", async () => {
+  it("last unit race: exactly one buyer wins, the other finds it sold out (EMPTY)", async () => {
     const teeS = await variant("LOKA-TEE-001-OW-S");
     await prisma.productVariant.update({ where: { id: teeS.id }, data: { stock: 1 } });
     const other = await makeBuyer("buyer2@loka.id");
@@ -225,8 +227,7 @@ describe("checkout", () => {
     expect(fulfilled).toHaveLength(1);
     expect(rejected).toHaveLength(1);
     expect(rejected[0].reason).toBeInstanceOf(AppError);
-    expect((rejected[0].reason as AppError).code).toBe("OUT_OF_STOCK");
-    expect((rejected[0].reason as AppError).status).toBe(409);
+    expect((rejected[0].reason as AppError).code).toBe("EMPTY");
     expect(await stockOf("LOKA-TEE-001-OW-S")).toBe(0);
     expect(await prisma.payment.count()).toBe(1);
   });
@@ -243,7 +244,7 @@ describe("checkout", () => {
     );
     const rejected = results.filter((r): r is PromiseRejectedResult => r.status === "rejected");
     expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(2);
-    expect(rejected.map((r) => (r.reason as AppError).code)).toEqual(Array(4).fill("OUT_OF_STOCK"));
+    expect(rejected.map((r) => (r.reason as AppError).code)).toEqual(Array(4).fill("EMPTY"));
     expect(await stockOf("LOKA-TEE-001-OW-S")).toBe(0);
     expect(await prisma.payment.count()).toBe(2);
   });
@@ -297,7 +298,7 @@ describe("checkout", () => {
     expect((await getCart(buyerId)).groups[0].items[0].quantity).toBe(5);
   });
 
-  it("inactive product: excluded from the quote; only line -> EMPTY", async () => {
+  it("inactive product: excluded from quote and checkout, stays in the cart; only line -> EMPTY", async () => {
     const teeM = await variant("LOKA-TEE-001-OW-M");
     const tote = await variant("LOKA-BAG-008-EC-OS");
     await addToCart(buyerId, teeM.id, 1);
@@ -308,17 +309,51 @@ describe("checkout", () => {
     expect(quote.groups.map((g) => g.store.id)).toEqual([rclId]);
     expect(quote.grandTotal).toBe(quote.groups[0].priced!.total);
 
-    // Mixed cart: the archived line is reported as unavailable.
-    const mixed = await expectAppError(
-      createCheckout(buyerId, { addressId, shipping: { [lkeId]: REG, [rclId]: REG } }),
-      "OUT_OF_STOCK",
-    );
-    expect(mixed.details).toEqual([{ variantId: teeM.id, name: expect.any(String), requested: 1, available: 0 }]);
+    // Mixed cart: the archived line is skipped, like in the quote, and kept in the cart.
+    const res = await createCheckout(buyerId, { addressId, shipping: { [rclId]: REG } });
+    const payment = await prisma.payment.findUniqueOrThrow({ where: { id: res.paymentId }, include: { orders: { include: { items: true } } } });
+    expect(Number(payment.grossAmount)).toBe(quote.grandTotal);
+    expect(payment.orders.flatMap((o) => o.items.map((i) => i.variantId))).toEqual([tote.id]);
+    expect(await stockOf("LOKA-TEE-001-OW-M")).toBe(60);
+    const left = await prisma.cartItem.findMany();
+    expect(left.map((i) => i.variantId)).toEqual([teeM.id]);
 
     // Only the archived line left -> EMPTY.
-    await prisma.cartItem.deleteMany({ where: { variantId: tote.id } });
+    await expectAppError(createCheckout(buyerId, { addressId, shipping: { [lkeId]: REG } }), "EMPTY");
+    expect(await prisma.payment.count()).toBe(1);
+  });
+
+  it("sold-out selected line is skipped: checkout goes ahead for the available line, sold-out line stays in the cart", async () => {
+    const teeM = await variant("LOKA-TEE-001-OW-M");
+    const tote = await variant("LOKA-BAG-008-EC-OS");
+    await addToCart(buyerId, teeM.id, 2);
+    await addToCart(buyerId, tote.id, 1);
+    await prisma.productVariant.update({ where: { id: teeM.id }, data: { stock: 0 } });
+
+    const quote = await buildCheckoutQuote(buyerId, { addressId, shipping: { [rclId]: REG } });
+    expect(quote.groups.map((g) => g.store.id)).toEqual([rclId]);
+
+    const res = await createCheckout(buyerId, { addressId, shipping: { [rclId]: REG } });
+    const payment = await prisma.payment.findUniqueOrThrow({ where: { id: res.paymentId }, include: { orders: { include: { items: true } } } });
+    expect(payment.orders).toHaveLength(1);
+    expect(payment.orders[0].storeId).toBe(rclId);
+    expect(payment.orders[0].items.map((i) => i.variantId)).toEqual([tote.id]);
+    expect(Number(payment.grossAmount)).toBe(quote.grandTotal);
+    expect(await stockOf("LOKA-TEE-001-OW-M")).toBe(0);
+    expect(await stockOf("LOKA-BAG-008-EC-OS")).toBe(84);
+
+    const left = await prisma.cartItem.findMany();
+    expect(left).toHaveLength(1);
+    expect(left[0]).toMatchObject({ variantId: teeM.id, quantity: 2, isSelected: true });
+  });
+
+  it("all selected lines sold out -> EMPTY, nothing created, lines stay in the cart", async () => {
+    const teeM = await variant("LOKA-TEE-001-OW-M");
+    await addToCart(buyerId, teeM.id, 1);
+    await prisma.productVariant.update({ where: { id: teeM.id }, data: { stock: 0 } });
     await expectAppError(createCheckout(buyerId, { addressId, shipping: { [lkeId]: REG } }), "EMPTY");
     expect(await prisma.payment.count()).toBe(0);
+    expect(await prisma.cartItem.count()).toBe(1);
   });
 
   it("EMPTY when the buyer has no cart or nothing selected", async () => {
