@@ -72,7 +72,31 @@ Password semua akun: `loka12345`
 | ruang@loka.id | Penjual |
 | admin@loka.id | Admin |
 
-Panel penjual (Seller Center) dan panel admin belum tersedia: masing-masing dikerjakan di Fase 2 dan Fase 3. Di Fase 1 akun tersebut hanya bisa dipakai login sebagai pengguna biasa.
+Akun penjual masuk ke Seller Center (lihat bagian di bawah). Panel admin belum tersedia dan dikerjakan di Fase 3; akun admin untuk sementara hanya bisa login sebagai pengguna biasa.
+
+`npm run db:seed` juga membuat data demo: per toko ada 2 pesanan selesai, 1 pesanan dikirim, dan 1 pesanan dibayar atas nama `buyer@loka.id`, lengkap dengan saldo dan riwayat dana, sehingga dasbor dan keuangan penjual tidak kosong. Pesanan demo ditandai catatan pembeli "Pesanan demo LOKA"; jika sudah ada, seed melewatinya. Data ini dibuat lewat service yang sama dengan alur sungguhan dan hanya berjalan di mode pembayaran `mock`.
+
+## Seller Center
+
+Penjual login lalu membuka `/seller` (akun demo: `essentials@loka.id`, `karya@loka.id`, `ruang@loka.id`, password `loka12345`). Pembeli biasa juga bisa mendaftar menjadi penjual dan membuka toko sendiri.
+
+- Dasbor ringkasan: pesanan perlu diproses, batas waktu respons, dan statistik penjualan
+- Kelola produk dan varian (stok, harga, gambar, status aktif/arsip)
+- Kelola pesanan: terima atau tolak, kirim dengan nomor resi atau simulasi pickup, lihat pelacakan
+- Escrow: dana pesanan ditahan sampai pembeli mengonfirmasi atau otomatis selesai 48 jam setelah paket diterima; setelah itu masuk ke saldo toko dikurangi biaya platform
+- Keuangan: saldo, riwayat transaksi, dan permintaan pencairan ke rekening bank toko (minimal Rp50.000)
+- Ulasan dan rating produk dari pembeli yang pesanannya selesai
+- Penjual harus merespons pesanan baru dalam 48 jam; jika tidak, pesanan dibatalkan otomatis dan dana dikembalikan
+
+## Mode demo
+
+Alat demo selalu aktif saat pengembangan. Di production, set `DEMO_MODE=true` agar tetap aktif, misalnya pada deploy portofolio. Alat ini muncul sebagai panel "Mode demo" di halaman detail pesanan (pembeli dan penjual): "Percepat kurir" memajukan satu langkah pelacakan paket, dan "Lewati 48 jam" memajukan batas waktu otomatis (respons penjual atau auto-selesai) agar escrow bisa cair tanpa menunggu.
+
+Matikan `DEMO_MODE` sebelum peluncuran sungguhan: selama aktif, pembeli atau pemilik toko dapat mempercepat status pesanan tanpa pengiriman nyata.
+
+## Upload gambar
+
+Gambar produk dan toko disimpan di `public/uploads/` (diabaikan git) selama `BLOB_READ_WRITE_TOKEN` kosong, cukup untuk pengembangan lokal. Jika `BLOB_READ_WRITE_TOKEN` diisi (token Vercel Blob), gambar diunggah ke Blob. Di production tanpa token, upload ditolak dengan error `STORAGE_NOT_CONFIGURED` karena filesystem Vercel tidak bisa ditulis.
 
 ## Pembayaran
 
@@ -112,6 +136,17 @@ npm test            # keduanya
 
 Test integrasi memakai database terpisah dari `DATABASE_URL_TEST`. Nama database wajib berakhiran `_test` (default `loka_test`, dibuat otomatis oleh `docker/initdb`). Test akan melakukan truncate dan seed ulang database tersebut, jadi jangan diarahkan ke data yang penting.
 
+## Cron advance-orders
+
+Aturan waktu pesanan dijalankan oleh:
+
+```
+GET /api/cron/advance-orders
+Authorization: Bearer $CRON_SECRET
+```
+
+Endpoint ini membatalkan pesanan yang tidak direspons penjual dalam 48 jam, memajukan pelacakan paket, dan menyelesaikan pesanan otomatis 48 jam setelah diterima (lalu melepas dana escrow). `vercel.json` menjadwalkannya setiap 5 menit (`*/5 * * * *`). Vercel Hobby hanya mengizinkan cron harian: ubah jadwal menjadi `0 0 * * *`. Pembacaan pesanan (halaman pesanan pembeli dan penjual) juga memajukan pesanan yang jatuh tempo, sehingga status tetap tepat walau cron jarang berjalan.
+
 ## Cron auto-expire
 
 Pesanan PENDING yang melewati 24 jam dibatalkan dan stoknya dikembalikan oleh:
@@ -140,11 +175,14 @@ Target: Vercel dengan PostgreSQL di Neon atau Supabase.
    - `AUTH_GOOGLE_ID`, `AUTH_GOOGLE_SECRET` (opsional)
    - `MIDTRANS_MODE="sandbox"`, `MIDTRANS_SERVER_KEY`, `NEXT_PUBLIC_MIDTRANS_CLIENT_KEY`, `NEXT_PUBLIC_MIDTRANS_SNAP_URL`
    - `CRON_SECRET`
+   - `BLOB_READ_WRITE_TOKEN` (wajib agar upload gambar berfungsi di production)
+   - `DEMO_MODE` ("true" hanya untuk deploy demo/portofolio; kosongkan saat peluncuran sungguhan)
    - `NEXT_PUBLIC_APP_URL` (URL publik aplikasi; dipakai sebagai `metadataBase` untuk URL absolut Open Graph)
 5. Daftarkan `https://<domain>/api/webhooks/midtrans` sebagai Payment Notification URL di dashboard Midtrans Sandbox.
 6. Sesuaikan jadwal cron dengan paket Vercel (lihat bagian cron).
 
 ## Roadmap
 
-- Fase 2: Seller Center (kelola produk, stok, pesanan, pengiriman) dan escrow/pencairan dana.
-- Fase 3: panel Admin, chat realtime pembeli-penjual, wishlist, analitik, dan PWA.
+- Fase 1 (selesai): katalog, keranjang, checkout multi-toko, pembayaran Midtrans.
+- Fase 2 (selesai): Seller Center, pengiriman dan pelacakan, escrow dan pencairan dana, ulasan.
+- Fase 3: panel Admin (komplain dan refund), voucher toko, analitik, chat pembeli-penjual, dan wishlist.
