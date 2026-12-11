@@ -473,6 +473,103 @@ describe("payments", () => {
     });
   });
 
+  describe("expire-on-read in sandbox mode reconciles with the gateway first", () => {
+    const saved = { mode: process.env.MIDTRANS_MODE, key: process.env.MIDTRANS_SERVER_KEY };
+    afterEach(() => {
+      process.env.MIDTRANS_MODE = saved.mode;
+      process.env.MIDTRANS_SERVER_KEY = saved.key;
+      statusMock.mockReset();
+    });
+
+    /** A two-store checkout whose deadline passed 16 minutes ago (beyond the grace), in sandbox mode. */
+    async function overdueSandboxPayment() {
+      const before = { tee: await stockOf("LOKA-TEE-001-OW-M"), tote: await stockOf("LOKA-BAG-008-EC-OS") };
+      const co = await checkout();
+      await prisma.payment.update({ where: { id: co.paymentId }, data: { expiredAt: new Date(Date.now() - 16 * 60_000) } });
+      process.env.MIDTRANS_MODE = "sandbox";
+      process.env.MIDTRANS_SERVER_KEY = "SB-Mid-server-TEST";
+      statusMock.mockReset();
+      return { co, before };
+    }
+    const lateLogs = () => prisma.webhookLog.count({ where: { note: "LATE_SETTLEMENT" } });
+
+    it("read: gateway says settlement -> SETTLEMENT/PAID, stock stays reserved, no LATE_SETTLEMENT", async () => {
+      const { co, before } = await overdueSandboxPayment();
+      statusMock.mockImplementation(async (orderId) =>
+        buildSignedNotification({ orderId, grossAmount: co.grossAmount, transactionStatus: "settlement" }),
+      );
+      const view = await getPaymentForUser(buyerId, co.paymentId);
+      expect(statusMock).toHaveBeenCalledWith(co.midtransOrderId);
+      expect(view.status).toBe("SETTLEMENT");
+      expect(view.orders.every((o) => o.status === "PAID")).toBe(true);
+      expect(await stockOf("LOKA-TEE-001-OW-M")).toBe(before.tee - 2);
+      expect(await stockOf("LOKA-BAG-008-EC-OS")).toBe(before.tote - 1);
+      expect(await lateLogs()).toBe(0);
+    });
+
+    it("read: gateway still pending -> EXPIRED and stock released once", async () => {
+      const { co, before } = await overdueSandboxPayment();
+      statusMock.mockImplementation(async (orderId) =>
+        buildSignedNotification({ orderId, grossAmount: co.grossAmount, transactionStatus: "pending" }),
+      );
+      expect((await getPaymentForUser(buyerId, co.paymentId)).status).toBe("EXPIRED");
+      expect((await getPaymentForUser(buyerId, co.paymentId)).status).toBe("EXPIRED");
+      expect(await stockOf("LOKA-TEE-001-OW-M")).toBe(before.tee);
+      expect(await stockOf("LOKA-BAG-008-EC-OS")).toBe(before.tote);
+      // Once expired, reads no longer ask the gateway.
+      expect(statusMock).toHaveBeenCalledTimes(1);
+    });
+
+    it("read: gateway unknown transaction (404 -> null) -> EXPIRED", async () => {
+      const { co } = await overdueSandboxPayment();
+      statusMock.mockResolvedValue(null);
+      expect((await getPaymentForUser(buyerId, co.paymentId)).status).toBe("EXPIRED");
+    });
+
+    it("read: Status API failure -> stays PENDING (left to the cron), nothing released", async () => {
+      const { co, before } = await overdueSandboxPayment();
+      statusMock.mockRejectedValue(new Error("timeout"));
+      const errSpy = vi.spyOn(console, "error").mockImplementation(() => undefined);
+      try {
+        expect((await getPaymentForUser(buyerId, co.paymentId)).status).toBe("PENDING");
+      } finally {
+        errSpy.mockRestore();
+      }
+      expect(await stockOf("LOKA-TEE-001-OW-M")).toBe(before.tee - 2);
+    });
+
+    it("Cek Status: refresh applies a late-arriving settlement instead of expiring first", async () => {
+      const { co, before } = await overdueSandboxPayment();
+      statusMock.mockImplementation(async (orderId) =>
+        buildSignedNotification({ orderId, grossAmount: co.grossAmount, transactionStatus: "settlement" }),
+      );
+      const view = await refreshPaymentFromGateway(buyerId, co.paymentId);
+      expect(view.status).toBe("SETTLEMENT");
+      expect(statusMock).toHaveBeenCalledTimes(1);
+      expect(await stockOf("LOKA-TEE-001-OW-M")).toBe(before.tee - 2);
+      expect(await lateLogs()).toBe(0);
+    });
+
+    it("Cek Status: gateway pending -> EXPIRED; gateway failure -> PAYMENT_GATEWAY and still PENDING", async () => {
+      const first = await overdueSandboxPayment();
+      statusMock.mockImplementation(async (orderId) =>
+        buildSignedNotification({ orderId, grossAmount: first.co.grossAmount, transactionStatus: "pending" }),
+      );
+      expect((await refreshPaymentFromGateway(buyerId, first.co.paymentId)).status).toBe("EXPIRED");
+
+      process.env.MIDTRANS_MODE = "mock";
+      const second = await overdueSandboxPayment();
+      statusMock.mockRejectedValue(new Error("timeout"));
+      const errSpy = vi.spyOn(console, "error").mockImplementation(() => undefined);
+      try {
+        await expectAppError(refreshPaymentFromGateway(buyerId, second.co.paymentId), "PAYMENT_GATEWAY");
+      } finally {
+        errSpy.mockRestore();
+      }
+      expect((await loadPayment(second.co.paymentId)).status).toBe("PENDING");
+    });
+  });
+
   describe("routes", () => {
     const savedSecret = process.env.CRON_SECRET;
     afterEach(() => {

@@ -300,24 +300,20 @@ const loadOwnPayment = (userId: string, paymentId: string) =>
     where: { id: paymentId, buyerId: userId },
     include: { orders: { orderBy: { invoiceNumber: "asc" }, include: { store: { select: { name: true } } } } },
   });
+type OwnPayment = NonNullable<Awaited<ReturnType<typeof loadOwnPayment>>>;
 
-/**
- * The buyer's own payment, or NOT_FOUND (also for malformed ids and other buyers' payments).
- * A PENDING payment already past the cron's grace window is expired here first, so the
- * buyer never sees a dead payment as payable while waiting for the next cron run.
- */
-export async function getPaymentForUser(userId: string, paymentId: string, now: Date = new Date()): Promise<PaymentView> {
+/** Owner-only load, no side effects. NOT_FOUND for malformed ids and other buyers' payments. */
+async function loadOwnOrThrow(userId: string, paymentId: string): Promise<OwnPayment> {
   if (!z.uuid().safeParse(paymentId).success) throw notFound();
-  let p = await loadOwnPayment(userId, paymentId);
+  const p = await loadOwnPayment(userId, paymentId);
   if (!p) throw notFound();
-  if (p.status === "PENDING" && p.expiredAt.getTime() < now.getTime() - EXPIRY_GRACE_MS) {
-    try {
-      if (await expirePaymentIfOverdue(p.id, now)) p = (await loadOwnPayment(userId, paymentId)) ?? p;
-    } catch (e) {
-      // The cron will retry; show what we have.
-      console.error(`[payments] expire-on-read failed for ${p.id}`, e);
-    }
-  }
+  return p;
+}
+
+const isOverdue = (p: OwnPayment, now: Date) =>
+  p.status === "PENDING" && p.expiredAt.getTime() < now.getTime() - EXPIRY_GRACE_MS;
+
+function toView(p: OwnPayment): PaymentView {
   return {
     id: p.id,
     midtransOrderId: p.midtransOrderId,
@@ -337,22 +333,62 @@ export async function getPaymentForUser(userId: string, paymentId: string, now: 
   };
 }
 
-/**
- * Ask Midtrans for the latest status (sandbox only) and apply it like a webhook, so the
- * body's signature is verified too. Mock mode has no gateway: the view is returned as is.
- */
-export async function refreshPaymentFromGateway(userId: string, paymentId: string): Promise<PaymentView> {
-  const view = await getPaymentForUser(userId, paymentId);
-  if (view.mode !== "sandbox") return view;
+/** Sandbox: pull the Status API and apply it like a (signature-verified) webhook. Throws PAYMENT_GATEWAY. */
+async function syncFromGateway(midtransOrderId: string): Promise<void> {
   let body: MidtransNotification | null;
   try {
-    body = await getTransactionStatus(view.midtransOrderId);
+    body = await getTransactionStatus(midtransOrderId);
   } catch (e) {
-    console.error(`[payments] Status API failed for ${view.midtransOrderId}`, e);
+    console.error(`[payments] Status API failed for ${midtransOrderId}`, e);
     throw new AppError("PAYMENT_GATEWAY", "Gagal mengecek status pembayaran. Silakan coba lagi.", 502);
   }
+  // null = Midtrans has no such transaction (the buyer never paid): nothing to apply.
   if (body) await applyPaymentNotification(body);
-  return getPaymentForUser(userId, paymentId);
+}
+
+/** Expire a still-overdue payment and reload it; failures are logged and left to the cron. */
+async function expireIfStillOverdue(userId: string, p: OwnPayment, now: Date): Promise<OwnPayment> {
+  if (!isOverdue(p, now)) return p;
+  try {
+    if (await expirePaymentIfOverdue(p.id, now)) return loadOwnOrThrow(userId, p.id);
+  } catch (e) {
+    console.error(`[payments] expire-on-read failed for ${p.id}`, e);
+  }
+  return p;
+}
+
+/**
+ * The buyer's own payment, or NOT_FOUND (also for malformed ids and other buyers' payments).
+ * A PENDING payment already past the cron's grace window is expired here, so the buyer never
+ * sees a dead payment as payable while waiting for the next cron run. In sandbox mode the
+ * gateway is asked first (a missed webhook may hold a settlement); if it cannot be reached
+ * the payment is left PENDING for the cron rather than expired blind.
+ */
+export async function getPaymentForUser(userId: string, paymentId: string, now: Date = new Date()): Promise<PaymentView> {
+  let p = await loadOwnOrThrow(userId, paymentId);
+  if (!isOverdue(p, now)) return toView(p);
+  if (getMidtransMode() === "sandbox") {
+    try {
+      await syncFromGateway(p.midtransOrderId);
+    } catch (e) {
+      if (!(e instanceof AppError)) console.error(`[payments] gateway sync on read failed for ${p.id}`, e);
+      return toView(await loadOwnOrThrow(userId, paymentId));
+    }
+    p = await loadOwnOrThrow(userId, paymentId);
+  }
+  return toView(await expireIfStillOverdue(userId, p, now));
+}
+
+/**
+ * "Cek Status Pembayaran": ask Midtrans for the latest status (sandbox only) and apply it like
+ * a webhook, so the body's signature is verified too; only then expire a payment that is still
+ * PENDING past the grace window. Mock mode has no gateway: same as a plain read.
+ */
+export async function refreshPaymentFromGateway(userId: string, paymentId: string, now: Date = new Date()): Promise<PaymentView> {
+  if (getMidtransMode() !== "sandbox") return getPaymentForUser(userId, paymentId, now);
+  const p = await loadOwnOrThrow(userId, paymentId);
+  await syncFromGateway(p.midtransOrderId);
+  return toView(await expireIfStillOverdue(userId, await loadOwnOrThrow(userId, paymentId), now));
 }
 
 export type SimulatedOutcome = "settlement" | "expire";
