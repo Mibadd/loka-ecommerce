@@ -45,11 +45,11 @@ Tagline: fashion lokal, banyak toko, satu keranjang.
 
 ## Menjalankan secara lokal
 
-Prasyarat: Node.js 20 atau lebih baru, dan Docker Desktop.
+Prasyarat: Node.js 20.11 atau lebih baru (konfigurasi Vitest memakai `import.meta.dirname`), dan Docker Desktop.
 
 ```bash
 cp .env.example .env
-npm install
+npm install          # postinstall menjalankan `prisma generate`
 npm run db:up
 npx prisma migrate deploy
 npm run db:seed
@@ -83,10 +83,14 @@ Mode diatur lewat `MIDTRANS_MODE`.
 **Mode `sandbox`.**
 
 1. Buat akun di https://dashboard.sandbox.midtrans.com dan ambil Server Key serta Client Key.
-2. Isi `.env`: `MIDTRANS_MODE="sandbox"`, `MIDTRANS_SERVER_KEY`, `MIDTRANS_CLIENT_KEY`, `NEXT_PUBLIC_MIDTRANS_CLIENT_KEY`, `MIDTRANS_MERCHANT_ID`.
+2. Isi `.env`: `MIDTRANS_MODE="sandbox"`, `MIDTRANS_SERVER_KEY`, dan `NEXT_PUBLIC_MIDTRANS_CLIENT_KEY` (Client Key hanya dipakai di browser untuk Snap).
 3. Di dashboard Midtrans (Settings, Configuration), set Payment Notification URL ke `https://<host>/api/webhooks/midtrans`.
 4. Secara lokal, buka tunnel dengan ngrok (`ngrok http 3000`) dan pakai URL-nya sebagai `<host>`. Alternatifnya, tanpa ngrok: setelah membayar, klik "Cek Status Pembayaran" di halaman pembayaran untuk menarik status lewat Status API.
 5. Untuk menyelesaikan pembayaran uji non-kartu, gunakan Midtrans Payment Simulator: https://simulator.sandbox.midtrans.com
+
+Format `order_id` Midtrans: `PAY-YYYYMMDD-NNNN-XXXX` (tanggal Asia/Jakarta, nomor urut, lalu 4 karakter hex acak). Sufiks acak mencegah bentrok `order_id` ketika beberapa environment (lokal, preview, production) memakai akun sandbox yang sama. Invoice per toko tetap `INV/YYYYMMDD/<KODETOKO>/NNNN`.
+
+Pembayaran PENDING yang sudah lewat batas waktu lebih dari 15 menit juga langsung di-expire saat pembeli membuka halaman pembayaran (aturan yang sama dengan cron), tanpa menunggu cron berikutnya.
 
 Catatan penting: di production, mode mock dinonaktifkan. Checkout menolak permintaan dan webhook mengembalikan 503 jika `MIDTRANS_MODE` bukan `sandbox` dengan kunci yang valid. Demo publik harus memakai kunci sandbox.
 
@@ -121,21 +125,24 @@ Authorization: Bearer $CRON_SECRET
 
 Pembayaran berstatus CHALLENGE tidak di-expire otomatis; statusnya menunggu keputusan dari Midtrans.
 
+Peringatan: `npm run db:seed` menulis ulang stok katalog. Jika seed dijalankan ulang saat masih ada pembayaran PENDING, stok yang sudah dipesan ikut dikembalikan ketika pembayaran itu expire, sehingga stok menggelembung melebihi angka seed. Jalankan seed ulang hanya saat tidak ada pembayaran PENDING (atau di database kosong).
+
 ## Deploy
 
 Target: Vercel dengan PostgreSQL di Neon atau Supabase.
 
-1. Buat database dan salin connection string ke `DATABASE_URL`.
-2. Jalankan migrasi: `npx prisma migrate deploy` (manual dari lokal dengan `DATABASE_URL` production, atau tambahkan ke build command). Seed hanya jika ingin data demo.
-3. Set environment variable di Vercel:
-   - `DATABASE_URL`
+1. Buat database. Neon dan Supabase memberi dua connection string: **pooled** (lewat pooler, mis. host `-pooler` di Neon atau port 6543 di Supabase) dan **direct** (non-pooled). Pakai URL pooled untuk `DATABASE_URL` aplikasi di Vercel.
+2. Jalankan migrasi dengan URL **direct**, karena `prisma migrate deploy` butuh koneksi sesi penuh (advisory lock) yang tidak didukung pooler mode transaction: `DATABASE_URL="<direct-url>" npx prisma migrate deploy` dari lokal. Seed hanya jika ingin data demo (lihat peringatan seed di bagian cron).
+3. Prisma Client dibuat ulang otomatis setiap `npm install` lewat script `postinstall` (`prisma generate`), sehingga build Vercel yang memakai cache dependency tidak memakai client yang usang.
+4. Set environment variable di Vercel:
+   - `DATABASE_URL` (pooled)
    - `AUTH_SECRET` (acak, minimal 32 karakter; mis. `openssl rand -base64 32`)
    - `AUTH_GOOGLE_ID`, `AUTH_GOOGLE_SECRET` (opsional)
-   - `MIDTRANS_MODE="sandbox"`, `MIDTRANS_IS_PRODUCTION="false"`, `MIDTRANS_MERCHANT_ID`, `MIDTRANS_SERVER_KEY`, `MIDTRANS_CLIENT_KEY`, `NEXT_PUBLIC_MIDTRANS_CLIENT_KEY`, `NEXT_PUBLIC_MIDTRANS_SNAP_URL`
+   - `MIDTRANS_MODE="sandbox"`, `MIDTRANS_SERVER_KEY`, `NEXT_PUBLIC_MIDTRANS_CLIENT_KEY`, `NEXT_PUBLIC_MIDTRANS_SNAP_URL`
    - `CRON_SECRET`
-   - `NEXT_PUBLIC_APP_URL` (URL publik aplikasi)
-4. Daftarkan `https://<domain>/api/webhooks/midtrans` sebagai Payment Notification URL di dashboard Midtrans Sandbox.
-5. Sesuaikan jadwal cron dengan paket Vercel (lihat bagian cron).
+   - `NEXT_PUBLIC_APP_URL` (URL publik aplikasi; dipakai sebagai `metadataBase` untuk URL absolut Open Graph)
+5. Daftarkan `https://<domain>/api/webhooks/midtrans` sebagai Payment Notification URL di dashboard Midtrans Sandbox.
+6. Sesuaikan jadwal cron dengan paket Vercel (lihat bagian cron).
 
 ## Roadmap
 

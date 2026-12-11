@@ -8,6 +8,7 @@
     "build": "next build",
     "prebuild": "node scripts/sync-assets.mjs",
     "start": "next start",
+    "postinstall": "prisma generate",
     "lint": "eslint",
     "test:unit": "vitest run --project unit",
     "test:int": "vitest run --project integration",
