@@ -37,7 +37,7 @@ Tagline: fashion lokal, banyak toko, satu keranjang.
 - Logika bisnis ada di `src/lib` sebagai service (`checkout.ts`, `pricing.ts`, `payments.ts`, `orders.ts`, `cart.ts`, `catalog.ts`, `midtrans/`, `jobs/`). Service ini tidak bergantung pada HTTP sehingga bisa diuji langsung.
 - Route handler di `src/app/api` tipis: validasi input dengan Zod, panggil service, petakan error ke respons.
 - Alur pembayaran:
-  1. Checkout memvalidasi keranjang, mengunci stok, menghitung ulang harga, ongkir, dan voucher di server, lalu membuat satu grup pembayaran berisi satu order per toko.
+  1. Checkout memvalidasi keranjang, mengunci stok, menghitung ulang harga, ongkir, dan voucher di server, lalu membuat satu grup pembayaran berisi satu order per toko. Baris yang stoknya habis dilewati (tetap di keranjang); jika total hasil hitung server berbeda dari total quote yang terakhir dilihat pembeli, checkout ditolak dengan `TOTAL_CHANGED` agar pembeli mengonfirmasi total baru.
   2. Server meminta Snap token (atau membuat transaksi mock) untuk grup tersebut.
   3. Pembeli membayar lewat Snap di halaman pembayaran.
   4. Midtrans memanggil `POST /api/webhooks/midtrans`. Signature diverifikasi dan pemrosesan idempoten, sehingga notifikasi ganda tidak mengubah status dua kali.

@@ -29,6 +29,8 @@ export type CheckoutInput = {
   notes?: Record<string, string>;
   storeVoucherCodes?: Record<string, string>;
   platformVoucherCode?: string;
+  /** Grand total of the quote the buyer last saw; a different server total is refused (TOTAL_CHANGED). */
+  expectedGrandTotal?: number;
 };
 export type QuoteGroup = CartGroup & {
   weightGram: number;
@@ -50,6 +52,7 @@ export const checkoutInputSchema = z.object({
   notes: z.record(z.string(), z.string().trim().max(200)).optional(),
   storeVoucherCodes: z.record(z.string(), z.string().trim().max(40)).optional(),
   platformVoucherCode: z.string().trim().max(40).optional(),
+  expectedGrandTotal: z.number().int().nonnegative().optional(),
 });
 export const quoteInputSchema = checkoutInputSchema.partial();
 
@@ -320,6 +323,13 @@ export async function createCheckout(userId: string, input: CheckoutInput, now: 
       }
       // Midtrans rejects a zero gross amount; refuse before anything is reserved.
       const grossAmount = plan.groups.reduce((s, g) => s + g.order.total, 0);
+      // Never charge an amount the buyer has not seen (e.g. a line sold out since the quote).
+      if (input.expectedGrandTotal !== undefined && input.expectedGrandTotal !== grossAmount) {
+        throw new AppError("TOTAL_CHANGED", "Total pembayaran berubah. Silakan periksa kembali pesananmu.", 409, {
+          previous: input.expectedGrandTotal,
+          current: grossAmount,
+        });
+      }
       if (grossAmount < 1) throw new AppError("VOUCHER_INVALID", "Total pembayaran tidak valid", 400);
 
       // 5. Reserve stock (rows are locked; CHECK (stock >= 0) is the last line of defence).

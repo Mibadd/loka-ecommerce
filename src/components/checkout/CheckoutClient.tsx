@@ -26,6 +26,7 @@ type FormState = {
   platformVoucherCode: string;
 };
 type StockIssue = { variantId: string; name: string; requested: number; available: number };
+type TotalChange = { previous: number; current: number };
 
 const compact = (o: Record<string, string>) => Object.fromEntries(Object.entries(o).filter(([, v]) => v));
 
@@ -71,6 +72,7 @@ export function CheckoutClient({
   const [submitting, setSubmitting] = useState(false);
   const [stockIssues, setStockIssues] = useState<StockIssue[] | null>(null);
   const [voucherErrors, setVoucherErrors] = useState<PricingError[] | null>(null);
+  const [totalChange, setTotalChange] = useState<TotalChange | null>(null);
   const seq = useRef(0);
   const submitLock = useRef(false);
 
@@ -115,6 +117,7 @@ export function CheckoutClient({
     submitLock.current = true;
     setSubmitting(true);
     setStockIssues(null);
+    setTotalChange(null);
     try {
       const res = await fetch("/api/checkout", {
         method: "POST",
@@ -125,6 +128,8 @@ export function CheckoutClient({
           notes: compact(notes),
           storeVoucherCodes: compact(form.storeVoucherCodes),
           platformVoucherCode: form.platformVoucherCode || undefined,
+          // The server refuses (TOTAL_CHANGED) if its total differs from what is on screen.
+          expectedGrandTotal: quote.grandTotal,
         }),
       });
       const json = await res.json().catch(() => null);
@@ -136,6 +141,10 @@ export function CheckoutClient({
       switch (json?.code) {
         case "OUT_OF_STOCK":
           setStockIssues(json.details as StockIssue[]);
+          break;
+        case "TOTAL_CHANGED":
+          setTotalChange(json.details as TotalChange);
+          await requote(form);
           break;
         case "CHECKOUT_BUSY":
           toast.error("Sedang ramai, silakan coba lagi");
@@ -271,6 +280,14 @@ export function CheckoutClient({
         <SummaryCard quote={quote}>
           {!allCouriers && quote.address && <p className="text-xs text-ink-2">Pilih kurir untuk setiap toko.</p>}
           {errors.length > 0 && <p className="text-xs text-danger">Perbaiki atau hapus voucher yang tidak valid.</p>}
+          {totalChange && (
+            <p role="alert" className="rounded-control border border-warning/40 bg-warning/5 p-3 text-xs text-ink">
+              Total pembayaran berubah dari{" "}
+              <span className="font-mono font-medium tabular-nums">{formatRupiah(totalChange.previous)}</span> menjadi{" "}
+              <span className="font-mono font-medium tabular-nums">{formatRupiah(totalChange.current)}</span> karena ada barang
+              yang habis atau harga berubah. Periksa lalu tekan Bayar lagi.
+            </p>
+          )}
           <Button
             onClick={pay}
             disabled={!canPay}

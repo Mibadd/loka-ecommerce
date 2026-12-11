@@ -347,6 +347,59 @@ describe("checkout", () => {
     expect(left[0]).toMatchObject({ variantId: teeM.id, quantity: 2, isSelected: true });
   });
 
+  it("TOTAL_CHANGED when a line sells out after the quote; the new total then goes through", async () => {
+    const teeM = await variant("LOKA-TEE-001-OW-M");
+    const tote = await variant("LOKA-BAG-008-EC-OS");
+    await addToCart(buyerId, teeM.id, 2);
+    await addToCart(buyerId, tote.id, 1);
+    const shipping = { [lkeId]: REG, [rclId]: REG };
+    const before = await buildCheckoutQuote(buyerId, { addressId, shipping, platformVoucherCode: "LOKABARU" });
+    expect(before.groups).toHaveLength(2);
+    expect(before.errors).toEqual([]);
+
+    // The tote sells out after the buyer saw the quote (the voucher stays valid on the tee alone).
+    await prisma.productVariant.update({ where: { id: tote.id }, data: { stock: 0 } });
+    const err = await expectAppError(
+      createCheckout(buyerId, { addressId, shipping, platformVoucherCode: "LOKABARU", expectedGrandTotal: before.grandTotal }),
+      "TOTAL_CHANGED",
+    );
+    expect(err.status).toBe(409);
+    expect(err.message).toBe("Total pembayaran berubah. Silakan periksa kembali pesananmu.");
+    const after = await buildCheckoutQuote(buyerId, { addressId, shipping, platformVoucherCode: "LOKABARU" });
+    expect(after.groups.map((g) => g.store.id)).toEqual([lkeId]);
+    expect(after.errors).toEqual([]);
+    expect(err.details).toEqual({ previous: before.grandTotal, current: after.grandTotal });
+    expect(after.grandTotal).toBeLessThan(before.grandTotal);
+    // Nothing reserved or created, cart untouched.
+    expect(await prisma.payment.count()).toBe(0);
+    expect(await prisma.order.count()).toBe(0);
+    expect(await stockOf("LOKA-TEE-001-OW-M")).toBe(60);
+    expect(await usedCount("LOKABARU")).toBe(0);
+    expect(await prisma.cartItem.count()).toBe(2);
+
+    // Confirming the new total succeeds with only the available line.
+    const res = await createCheckout(buyerId, {
+      addressId,
+      shipping,
+      platformVoucherCode: "LOKABARU",
+      expectedGrandTotal: after.grandTotal,
+    });
+    const payment = await prisma.payment.findUniqueOrThrow({ where: { id: res.paymentId }, include: { orders: { include: { items: true } } } });
+    expect(Number(payment.grossAmount)).toBe(after.grandTotal);
+    expect(payment.orders.flatMap((o) => o.items.map((i) => i.variantId))).toEqual([teeM.id]);
+    expect(await stockOf("LOKA-TEE-001-OW-M")).toBe(58);
+    expect(await usedCount("LOKABARU")).toBe(1);
+    expect((await prisma.cartItem.findMany()).map((i) => i.variantId)).toEqual([tote.id]);
+  });
+
+  it("expectedGrandTotal is optional and validated as a non-negative integer", async () => {
+    expect(checkoutInputSchema.safeParse({ addressId, shipping: {} }).success).toBe(true);
+    expect(checkoutInputSchema.safeParse({ addressId, shipping: {}, expectedGrandTotal: 1000 }).success).toBe(true);
+    for (const bad of [-1, 1.5, "1000"]) {
+      expect(checkoutInputSchema.safeParse({ addressId, shipping: {}, expectedGrandTotal: bad }).success).toBe(false);
+    }
+  });
+
   it("all selected lines sold out -> EMPTY, nothing created, lines stay in the cart", async () => {
     const teeM = await variant("LOKA-TEE-001-OW-M");
     await addToCart(buyerId, teeM.id, 1);
