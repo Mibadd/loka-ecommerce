@@ -1,20 +1,11 @@
-import { createHash, timingSafeEqual } from "node:crypto";
+import { verifyCronRequest } from "@/lib/jobs/cron-auth";
 import { expireOverduePayments } from "@/lib/jobs/expire-orders";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-const digest = (s: string) => createHash("sha256").update(s).digest();
-
-function authorized(req: Request): boolean {
-  const secret = process.env.CRON_SECRET;
-  if (!secret) return false;
-  const header = req.headers.get("authorization") ?? "";
-  return timingSafeEqual(digest(header), digest(`Bearer ${secret}`));
-}
-
 async function handle(req: Request) {
-  if (!authorized(req)) return Response.json({ code: "UNAUTHORIZED" }, { status: 401 });
+  if (!verifyCronRequest(req)) return Response.json({ code: "UNAUTHORIZED" }, { status: 401 });
   try {
     return Response.json({ expired: await expireOverduePayments() });
   } catch (e) {

@@ -2,6 +2,7 @@ import { z } from "zod";
 import type { OrderStatus, Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { AppError } from "@/lib/errors";
+import { advanceOrders, dueOrderWhere } from "@/lib/fulfillment";
 
 export type OrderTab = "unpaid" | "processing" | "shipped" | "completed" | "cancelled";
 
@@ -73,7 +74,22 @@ export type OrderDetail = {
   statusHistory: { status: OrderStatus; at: string; note?: string }[];
 };
 
-export async function listOrders(userId: string, tab: OrderTab): Promise<OrderSummary[]> {
+/** Time rules (seller timeout, delivery, auto-complete) are applied on read. A failure is logged, never thrown. */
+async function advanceDueForBuyer(userId: string, now: Date, orderId?: string): Promise<void> {
+  try {
+    const due = await prisma.order.findMany({
+      where: { buyerId: userId, ...(orderId ? { id: orderId } : {}), ...dueOrderWhere(now) },
+      select: { id: true },
+      take: 100,
+    });
+    await advanceOrders(due.map((o) => o.id), now);
+  } catch (e) {
+    console.error("[orders] advance-on-read failed", e);
+  }
+}
+
+export async function listOrders(userId: string, tab: OrderTab, now: Date = new Date()): Promise<OrderSummary[]> {
+  await advanceDueForBuyer(userId, now);
   const rows = await prisma.order.findMany({
     where: { buyerId: userId, status: { in: TAB_STATUSES[tab] } },
     orderBy: { createdAt: "desc" },
@@ -105,8 +121,9 @@ export async function listOrders(userId: string, tab: OrderTab): Promise<OrderSu
 
 const notFound = () => new AppError("NOT_FOUND", "Pesanan tidak ditemukan", 404);
 
-export async function getOrderForUser(userId: string, orderId: string): Promise<OrderDetail> {
+export async function getOrderForUser(userId: string, orderId: string, now: Date = new Date()): Promise<OrderDetail> {
   if (!z.uuid().safeParse(orderId).success) throw notFound();
+  await advanceDueForBuyer(userId, now, orderId);
   const o = await prisma.order.findFirst({
     where: { id: orderId, buyerId: userId },
     include: { store: { select: { name: true, slug: true } }, items: { orderBy: { id: "asc" } } },
