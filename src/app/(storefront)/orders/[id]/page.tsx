@@ -7,6 +7,10 @@ import { AppError } from "@/lib/errors";
 import { getOrderForUser, type OrderDetail } from "@/lib/orders";
 import { formatRupiah } from "@/lib/money";
 import { StatusBadge, statusLabel } from "@/components/orders/StatusBadge";
+import { TrackingTimeline } from "@/components/orders/TrackingTimeline";
+import { ConfirmReceivedButton } from "@/components/orders/ConfirmReceivedButton";
+import { DemoOrderControls } from "@/components/orders/DemoOrderControls";
+import { formatWib } from "@/lib/datetime";
 
 export const metadata: Metadata = { title: "Detail Pesanan — LOKA" };
 
@@ -68,6 +72,21 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
           Lanjutkan Pembayaran
         </Link>
       )}
+
+      {o.canConfirm && (
+        <div className="flex flex-col gap-2 rounded-card border border-border bg-surface p-4">
+          {o.status === "DELIVERED" && o.autoCompleteAt && (
+            <p className="text-sm text-ink-2">Selesai otomatis pada {formatWib(o.autoCompleteAt)}</p>
+          )}
+          <div>
+            <ConfirmReceivedButton orderId={o.id} />
+          </div>
+        </div>
+      )}
+
+      {o.tracking && <TrackingTimeline {...o.tracking} />}
+
+      {o.demo && <DemoOrderControls orderId={o.id} status={o.status} />}
 
       <section aria-label="Produk" className="rounded-card border border-border bg-surface">
         <h2 className="border-b border-border px-4 py-3 text-sm font-semibold">

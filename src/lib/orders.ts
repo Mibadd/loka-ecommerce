@@ -3,6 +3,9 @@ import type { OrderStatus, Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { AppError } from "@/lib/errors";
 import { advanceOrders, dueOrderWhere } from "@/lib/fulfillment";
+import { COURIER_NAMES } from "@/lib/couriers";
+import { isDemoMode } from "@/lib/demo";
+import { visibleEvents, type TrackingEvent } from "@/lib/tracking";
 
 export type OrderTab = "unpaid" | "processing" | "shipped" | "completed" | "cancelled";
 
@@ -27,7 +30,7 @@ export function parseOrderTab(v: string | string[] | undefined): OrderTab {
   return typeof v === "string" && v in TAB_STATUSES ? (v as OrderTab) : "unpaid";
 }
 
-export const COURIER_NAMES: Record<string, string> = { jne: "JNE", jnt: "J&T Express", sicepat: "SiCepat" };
+export { COURIER_NAMES };
 
 export type OrderSummary = {
   id: string;
@@ -72,6 +75,10 @@ export type OrderDetail = {
   shippingDiscount: number;
   total: number;
   statusHistory: { status: OrderStatus; at: string; note?: string }[];
+  tracking: { trackingNumber: string; courierName: string; events: TrackingEvent[] } | null;
+  canConfirm: boolean;
+  autoCompleteAt: string | null;
+  demo: boolean;
 };
 
 /** Time rules (seller timeout, delivery, auto-complete) are applied on read. A failure is logged, never thrown. */
@@ -126,9 +133,10 @@ export async function getOrderForUser(userId: string, orderId: string, now: Date
   await advanceDueForBuyer(userId, now, orderId);
   const o = await prisma.order.findFirst({
     where: { id: orderId, buyerId: userId },
-    include: { store: { select: { name: true, slug: true } }, items: { orderBy: { id: "asc" } } },
+    include: { store: { select: { name: true, slug: true } }, items: { orderBy: { id: "asc" } }, shipment: true },
   });
   if (!o) throw notFound();
+  const courierName = COURIER_NAMES[o.courierCode] ?? o.courierCode.toUpperCase();
   const history = Array.isArray(o.statusHistory) ? (o.statusHistory as Prisma.JsonArray) : [];
   return {
     id: o.id,
@@ -149,7 +157,7 @@ export async function getOrderForUser(userId: string, orderId: string, now: Date
     })),
     address: o.shippingAddressSnapshot as unknown as OrderAddress,
     courierCode: o.courierCode,
-    courierName: COURIER_NAMES[o.courierCode] ?? o.courierCode.toUpperCase(),
+    courierName,
     serviceName: o.serviceName,
     note: o.buyerNote,
     subtotal: o.subtotalAmount,
@@ -159,5 +167,16 @@ export async function getOrderForUser(userId: string, orderId: string, now: Date
     shippingDiscount: o.shippingDiscount,
     total: o.totalAmount,
     statusHistory: history as unknown as OrderDetail["statusHistory"],
+    tracking:
+      o.shipment && o.shipment.trackingNumber
+        ? {
+            trackingNumber: o.shipment.trackingNumber,
+            courierName,
+            events: visibleEvents((o.shipment.trackingHistory ?? []) as unknown as TrackingEvent[], now),
+          }
+        : null,
+    canConfirm: o.status === "SHIPPED" || o.status === "DELIVERED",
+    autoCompleteAt: o.status === "DELIVERED" && o.autoCompleteAt ? o.autoCompleteAt.toISOString() : null,
+    demo: isDemoMode(),
   };
 }

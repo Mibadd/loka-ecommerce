@@ -1,5 +1,5 @@
 import type { CourierCode, ServiceLevel, Zone } from "@/lib/shipping-simulator";
-import { COURIER_NAMES } from "@/lib/orders";
+import { COURIER_NAMES } from "@/lib/couriers";
 
 export type TrackingEvent = {
   at: string;
