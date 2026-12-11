@@ -2,6 +2,7 @@ import Link from "next/link";
 import { User } from "lucide-react";
 import { auth } from "@/lib/auth";
 import { getCart } from "@/lib/cart";
+import { prisma } from "@/lib/prisma";
 import { Logo } from "./Logo";
 import { CartButton } from "./CartButton";
 import { SignOutButton } from "./SignOutButton";
@@ -12,6 +13,8 @@ export async function Navbar() {
   const userId = session?.user?.id;
   const count = userId ? (await getCart(userId)).totalCount : 0;
   const name = session?.user?.name ?? "Akun";
+  // Own-store lookup by owner id (the JWT role can be stale right after opening a store).
+  const hasStore = userId ? !!(await prisma.store.findUnique({ where: { ownerId: userId }, select: { id: true } })) : false;
 
   return (
     <header className="sticky top-0 z-40 border-b border-border bg-surface/95 backdrop-blur">
@@ -34,6 +37,11 @@ export async function Navbar() {
                 <p className="truncate px-3 py-2 font-medium">{name}</p>
                 <Link href="/account" className="block px-3 py-2 hover:bg-muted">Akun Saya</Link>
                 <Link href="/orders" className="block px-3 py-2 hover:bg-muted">Pesanan</Link>
+                {hasStore ? (
+                  <Link href="/seller" className="block px-3 py-2 hover:bg-muted">Seller Center</Link>
+                ) : (
+                  <Link href="/seller/buka-toko" className="block px-3 py-2 hover:bg-muted">Buka Toko</Link>
+                )}
                 <SignOutButton className="block w-full px-3 py-2 text-left hover:bg-muted" />
               </div>
             </details>

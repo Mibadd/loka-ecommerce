@@ -2,7 +2,7 @@ import { z } from "zod";
 import type { Address, Prisma, PrismaClient, Voucher } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { AppError } from "@/lib/errors";
-import { getCart, isPurchasable, type CartGroup } from "@/lib/cart";
+import { getCart, isPurchasable, ownStoreError, type CartGroup } from "@/lib/cart";
 import {
   getShippingOptions,
   type CourierCode,
@@ -247,6 +247,7 @@ export async function createCheckout(userId: string, input: CheckoutInput, now: 
         },
       });
       if (cartItems.length === 0) throw emptyError();
+      if (cartItems.some((ci) => ci.variant.product.store.ownerId === userId)) throw ownStoreError();
 
       // 2. Lock the variants in id order (consistent order avoids deadlocks between buyers).
       const variantIds = cartItems.map((ci) => ci.variantId);

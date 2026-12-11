@@ -31,6 +31,9 @@ export function isPurchasable(v: { isActive: boolean; stock: number }, productSt
   return v.isActive && productStatus === "ACTIVE" && v.stock > 0;
 }
 
+export const ownStoreError = () =>
+  new AppError("OWN_STORE", "Kamu tidak bisa membeli produk dari tokomu sendiri", 400);
+
 const EMPTY: CartView = { groups: [], selectedSubtotal: 0, selectedCount: 0, totalCount: 0 };
 
 export async function getCart(userId: string): Promise<CartView> {
@@ -101,9 +104,10 @@ export async function addToCart(userId: string, variantId: string, quantity: num
   const qty = quantitySchema.safeParse(quantity);
   if (!qty.success) throw new AppError("INVALID_QUANTITY", "Jumlah minimal 1", 422);
   const variant = uuid.safeParse(variantId).success
-    ? await prisma.productVariant.findUnique({ where: { id: variantId }, include: { product: { select: { status: true } } } })
+    ? await prisma.productVariant.findUnique({ where: { id: variantId }, include: { product: { select: { status: true, store: { select: { ownerId: true } } } } } })
     : null;
   if (!variant) throw new AppError("NOT_FOUND", "Varian produk tidak ditemukan", 404);
+  if (variant.product.store.ownerId === userId) throw ownStoreError();
   if (!isPurchasable(variant, variant.product.status)) {
     throw new AppError("OUT_OF_STOCK", "Stok produk habis", 409);
   }

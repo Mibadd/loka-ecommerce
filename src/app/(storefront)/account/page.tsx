@@ -14,6 +14,7 @@ export default async function AccountPage() {
   if (!userId) redirect("/login?callbackUrl=/account");
   const user = await prisma.user.findUnique({ where: { id: userId }, select: { email: true, fullName: true, phone: true } });
   if (!user) redirect("/login?callbackUrl=/account");
+  const hasStore = !!(await prisma.store.findUnique({ where: { ownerId: userId }, select: { id: true } }));
 
   return (
     <div className="flex flex-col gap-6">
@@ -24,6 +25,12 @@ export default async function AccountPage() {
         </Link>
         <Link href="/orders" className="rounded-pill border border-border bg-surface px-4 py-2 font-medium hover:bg-muted">
           Pesanan Saya
+        </Link>
+        <Link
+          href={hasStore ? "/seller" : "/seller/buka-toko"}
+          className="rounded-pill border border-border bg-surface px-4 py-2 font-medium hover:bg-muted"
+        >
+          {hasStore ? "Seller Center" : "Buka Toko"}
         </Link>
       </nav>
       <section aria-label="Profil" className="rounded-card border border-border bg-surface p-6">

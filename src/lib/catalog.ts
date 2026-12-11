@@ -39,6 +39,7 @@ export type StoreSummary = {
   province: string;
   description: string | null;
   logoUrl: string | null;
+  bannerUrl: string | null;
   rating: number;
 };
 
@@ -73,11 +74,11 @@ function toCard(p: CardRow): ProductCardData {
 
 function toStore(s: {
   id: string; slug: string; name: string; tier: StoreTier; city: string; province: string;
-  description: string | null; logoUrl: string | null; ratingAvg: Prisma.Decimal;
+  description: string | null; logoUrl: string | null; bannerUrl: string | null; ratingAvg: Prisma.Decimal;
 }): StoreSummary {
   return {
     id: s.id, slug: s.slug, name: s.name, tier: s.tier, city: s.city, province: s.province,
-    description: s.description, logoUrl: s.logoUrl, rating: Number(s.ratingAvg),
+    description: s.description, logoUrl: s.logoUrl, bannerUrl: s.bannerUrl, rating: Number(s.ratingAvg),
   };
 }
 
