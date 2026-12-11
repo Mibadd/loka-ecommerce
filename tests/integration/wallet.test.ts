@@ -36,6 +36,20 @@ async function setBalance(storeId: string, n: number) {
   await prisma.store.update({ where: { id: storeId }, data: { walletBalance: BigInt(n) } });
 }
 
+/** Holds the store row lock while the competitors start, so they provably queue behind it. */
+async function overlap<T>(storeId: string, start: () => Promise<T>[]): Promise<PromiseSettledResult<T>[]> {
+  let running: Promise<T>[] = [];
+  await prisma.$transaction(
+    async (tx) => {
+      await tx.$queryRaw`SELECT id FROM stores WHERE id = ${storeId}::uuid FOR UPDATE`;
+      running = start();
+      await new Promise((r) => setTimeout(r, 200));
+    },
+    { timeout: 10000 },
+  );
+  return Promise.allSettled(running);
+}
+
 describe("wallet", () => {
   let storeId: string;
   beforeEach(async () => {
@@ -56,6 +70,21 @@ describe("wallet", () => {
     expect(release.note).toBe(`Pesanan ${order.invoiceNumber}`);
     expect(fee.amount).toBe(BigInt(-5670));
     expect(fee.balanceAfter).toBe(BigInt(183330));
+    expect((await prisma.store.findUniqueOrThrow({ where: { id: storeId } })).walletBalance).toBe(BigInt(183330));
+  });
+
+  it("concurrent releases of the same order release exactly once", async () => {
+    const order = await makeOrder(storeId);
+    const now = new Date();
+    const r = await overlap(storeId, () => [
+      prisma.$transaction((tx) => releaseEscrow(tx, order.id, now)),
+      prisma.$transaction((tx) => releaseEscrow(tx, order.id, now)),
+    ]);
+    expect(r.every((x) => x.status === "fulfilled")).toBe(true);
+    const values = r.map((x) => (x as PromiseFulfilledResult<boolean>).value);
+    expect(values.filter(Boolean)).toHaveLength(1);
+    const rows = await prisma.walletTransaction.findMany({ where: { storeId } });
+    expect(rows.map((x) => x.type).sort()).toEqual(["ESCROW_RELEASE", "PLATFORM_FEE"]);
     expect((await prisma.store.findUniqueOrThrow({ where: { id: storeId } })).walletBalance).toBe(BigInt(183330));
   });
 
@@ -107,7 +136,7 @@ describe("wallet", () => {
 
   it("parallel withdrawals: exactly one succeeds", async () => {
     await setBalance(storeId, 100_000);
-    const r = await Promise.allSettled([withdraw(storeId, 60_000), withdraw(storeId, 60_000)]);
+    const r = await overlap(storeId, () => [withdraw(storeId, 60_000), withdraw(storeId, 60_000)]);
     expect(r.filter((x) => x.status === "fulfilled")).toHaveLength(1);
     const rej = r.find((x) => x.status === "rejected") as PromiseRejectedResult;
     expect(rej.reason).toMatchObject({ code: "INSUFFICIENT_BALANCE" });
@@ -118,7 +147,7 @@ describe("wallet", () => {
   it("release and withdrawal in parallel keep balance consistent", async () => {
     await setBalance(storeId, 100_000);
     const order = await makeOrder(storeId);
-    const r = await Promise.allSettled([
+    const r = await overlap<unknown>(storeId, () => [
       prisma.$transaction((tx) => releaseEscrow(tx, order.id, new Date())),
       withdraw(storeId, 60_000),
     ]);

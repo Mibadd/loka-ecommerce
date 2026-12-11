@@ -174,7 +174,7 @@ export async function withdraw(storeId: string, amount: number, now: Date = new 
     }
     if (BigInt(amount) > balance) throw new AppError("INSUFFICIENT_BALANCE", "Saldo tidak cukup", 400);
     const after = balance - BigInt(amount);
-    await tx.store.update({ where: { id: storeId }, data: { walletBalance: after } });
+    await tx.store.update({ where: { id: storeId }, data: { walletBalance: { decrement: BigInt(amount) } } });
     const row = await tx.walletTransaction.create({
       data: {
         storeId,
