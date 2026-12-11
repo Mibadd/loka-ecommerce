@@ -10,6 +10,7 @@ import { AddToCart } from "@/components/product/AddToCart";
 import { ShippingEstimate, DEFAULT_DEST } from "@/components/product/ShippingEstimate";
 import { SizeChart } from "@/components/product/SizeChart";
 import { hasApparelSizes } from "@/lib/sizes";
+import { ReviewList } from "@/components/product/ReviewList";
 import { TierBadge } from "@/components/product/TierBadge";
 
 type Props = { params: Promise<{ slug: string }> };
@@ -103,9 +104,14 @@ export default async function ProductPage({ params }: Props) {
 
       <section aria-labelledby="ulasan" className="flex flex-col gap-3">
         <h2 id="ulasan" className="text-lg font-bold">Ulasan</h2>
-        <p className="rounded-card border border-border bg-surface px-6 py-10 text-center text-sm text-ink-2">
-          Belum ada ulasan
-        </p>
+        <ReviewList
+          key={product.slug}
+          slug={product.slug}
+          average={product.rating}
+          count={product.ratingCount}
+          initial={product.reviews.items}
+          initialCursor={product.reviews.nextCursor}
+        />
       </section>
     </div>
   );

@@ -1,5 +1,6 @@
 import { Prisma, type StoreTier } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
+import { listProductReviews, type ReviewView } from "@/lib/reviews";
 
 export type ProductCardData = {
   id: string;
@@ -254,6 +255,8 @@ export type ProductDetail = {
   compareAtPrice: number | null;
   weightGram: number;
   rating: number;
+  ratingCount: number;
+  reviews: { items: ReviewView[]; nextCursor: string | null };
   soldCount: number;
   images: { id: string; url: string; isPrimary: boolean }[];
   variants: { id: string; sku: string; color: string | null; size: string | null; price: number; stock: number; isActive: boolean }[];
@@ -272,6 +275,7 @@ export async function getProductDetail(slug: string): Promise<ProductDetail | nu
     },
   });
   if (!p) return null;
+  const reviews = await listProductReviews(p.id);
   return {
     id: p.id,
     slug: p.slug,
@@ -281,6 +285,8 @@ export async function getProductDetail(slug: string): Promise<ProductDetail | nu
     compareAtPrice: p.compareAtPrice,
     weightGram: p.weightGram,
     rating: Number(p.ratingAvg),
+    ratingCount: p.ratingCount,
+    reviews,
     soldCount: p.soldCount,
     images: p.images.map((i) => ({ id: i.id, url: i.url, isPrimary: i.isPrimary })),
     variants: p.variants.map((v) => ({

@@ -62,7 +62,7 @@ export type OrderDetail = {
   paymentId: string | null;
   storeName: string;
   storeSlug: string;
-  items: { id: string; name: string; variantLabel: string; imageUrl: string | null; unitPrice: number; quantity: number; subtotal: number }[];
+  items: { id: string; name: string; variantLabel: string; imageUrl: string | null; unitPrice: number; quantity: number; subtotal: number; reviewId: string | null; canReview: boolean }[];
   address: OrderAddress;
   courierCode: string;
   courierName: string;
@@ -133,7 +133,11 @@ export async function getOrderForUser(userId: string, orderId: string, now: Date
   await advanceDueForBuyer(userId, now, orderId);
   const o = await prisma.order.findFirst({
     where: { id: orderId, buyerId: userId },
-    include: { store: { select: { name: true, slug: true } }, items: { orderBy: { id: "asc" } }, shipment: true },
+    include: {
+      store: { select: { name: true, slug: true } },
+      items: { orderBy: { id: "asc" }, include: { review: { select: { id: true } } } },
+      shipment: true,
+    },
   });
   if (!o) throw notFound();
   const courierName = COURIER_NAMES[o.courierCode] ?? o.courierCode.toUpperCase();
@@ -154,6 +158,8 @@ export async function getOrderForUser(userId: string, orderId: string, now: Date
       unitPrice: i.unitPrice,
       quantity: i.quantity,
       subtotal: i.subtotal,
+      reviewId: i.review?.id ?? null,
+      canReview: o.status === "COMPLETED" && !i.review,
     })),
     address: o.shippingAddressSnapshot as unknown as OrderAddress,
     courierCode: o.courierCode,

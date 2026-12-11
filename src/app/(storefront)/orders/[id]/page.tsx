@@ -9,6 +9,7 @@ import { formatRupiah } from "@/lib/money";
 import { StatusBadge, statusLabel } from "@/components/orders/StatusBadge";
 import { TrackingTimeline } from "@/components/orders/TrackingTimeline";
 import { ConfirmReceivedButton } from "@/components/orders/ConfirmReceivedButton";
+import { ReviewDialog } from "@/components/orders/ReviewDialog";
 import { DemoOrderControls } from "@/components/orders/DemoOrderControls";
 import { formatWib } from "@/lib/datetime";
 
@@ -99,7 +100,11 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
                   <span className="font-mono tabular-nums">{formatRupiah(i.unitPrice)}</span>
                 </p>
               </div>
-              <p className="font-mono font-medium tabular-nums">{formatRupiah(i.subtotal)}</p>
+              <div className="flex flex-col items-end gap-2">
+                <p className="font-mono font-medium tabular-nums">{formatRupiah(i.subtotal)}</p>
+                {i.canReview && <ReviewDialog orderItemId={i.id} productName={i.name} />}
+                {i.reviewId && <p className="text-xs text-success">Sudah diulas</p>}
+              </div>
             </li>
           ))}
         </ul>
