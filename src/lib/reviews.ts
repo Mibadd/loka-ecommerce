@@ -63,6 +63,8 @@ export async function createReview(userId: string, input: unknown, now: Date = n
         where: { id: productId },
         data: { ratingAvg: round2((Number(p.ratingAvg) * n + data.rating) / (n + 1)), ratingCount: n + 1 },
       });
+      // Lock order: product, then store. Serialises store-rating recomputes across the store's products.
+      await tx.$queryRaw`SELECT id FROM stores WHERE id = ${p.storeId}::uuid FOR UPDATE`;
       const rated = await tx.product.findMany({
         where: { storeId: p.storeId, ratingCount: { gt: 0 } },
         select: { ratingAvg: true, ratingCount: true },

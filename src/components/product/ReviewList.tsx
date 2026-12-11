@@ -63,7 +63,7 @@ export function ReviewList({
         </p>
       )}
       {items.length === 0 ? (
-        <p className="rounded-card border border-border bg-surface px-6 py-10 text-center text-sm text-ink-2">Belum ada ulasan</p>
+        <p className="rounded-card border border-border bg-surface px-6 py-10 text-center text-sm text-ink-2">{count > 0 ? "Belum ada ulasan tertulis." : "Belum ada ulasan"}</p>
       ) : (
         <ul className="divide-y divide-border rounded-card border border-border bg-surface px-4">
           {items.map((r) => (

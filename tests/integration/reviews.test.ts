@@ -78,6 +78,8 @@ describe("reviews", () => {
       createReview(buyerId, { orderItemId: item.id, rating: 5 }),
     ]);
     expect(r.filter((x) => x.status === "fulfilled")).toHaveLength(1);
+    const lost = r.find((x) => x.status === "rejected") as PromiseRejectedResult;
+    expect(lost.reason).toMatchObject({ code: "REVIEW_EXISTS" });
     expect(await prisma.review.count()).toBe(1);
     expect((await prisma.product.findUniqueOrThrow({ where: { slug: SLUG } })).ratingCount).toBe(427);
   });
@@ -97,7 +99,9 @@ describe("reviews", () => {
     const item = await firstItem((await completedOrder()).id);
     const other = await prisma.user.findFirstOrThrow({ where: { id: { not: buyerId } } });
     await expect(createReview(other.id, { orderItemId: item.id, rating: 5 })).rejects.toMatchObject({ code: "NOT_FOUND" });
-    await expect(createReview(buyerId, { orderItemId: "nope", rating: 5 })).rejects.toBeTruthy();
+    await expect(
+      createReview(buyerId, { orderItemId: "11111111-1111-4111-8111-111111111111", rating: 5 }),
+    ).rejects.toMatchObject({ code: "NOT_FOUND" });
   });
 
   it("exposes canReview and reviewId on the order detail", async () => {
@@ -127,6 +131,54 @@ describe("reviews", () => {
     const p2 = await listProductReviews(product.id, p1.nextCursor!, 1);
     expect(p2.items.map((r) => r.id)).toEqual([r1.id]);
     expect(p2.nextCursor).toBeNull();
+  });
+
+  it("pages without duplicates or skips when createdAt ties", async () => {
+    const product = await prisma.product.findUniqueOrThrow({ where: { slug: SLUG } });
+    const same = new Date("2026-12-10T03:00:00Z");
+    const ids: string[] = [];
+    for (let i = 0; i < 3; i++) {
+      const item = await firstItem((await completedOrder()).id);
+      ids.push((await createReview(buyerId, { orderItemId: item.id, rating: 5 }, same)).id);
+    }
+    const seen: string[] = [];
+    let cursor: string | undefined;
+    for (let guard = 0; guard < 5; guard++) {
+      const page = await listProductReviews(product.id, cursor, 1);
+      seen.push(...page.items.map((r) => r.id));
+      if (!page.nextCursor) break;
+      cursor = page.nextCursor;
+    }
+    expect([...seen].sort()).toEqual([...ids].sort());
+    expect(new Set(seen).size).toBe(3);
+  });
+
+  it("concurrent reviews on two products keep the store rating consistent", async () => {
+    const tee = await prisma.product.findUniqueOrThrow({ where: { slug: SLUG } });
+    const otherVariant = await prisma.productVariant.findFirstOrThrow({
+      where: { product: { storeId: lkeId, id: { not: tee.id }, status: "ACTIVE" }, stock: { gt: 2 }, isActive: true },
+    });
+    const i1 = await firstItem((await completedOrder()).id);
+    const i2 = await firstItem((await completedOrder(otherVariant.sku)).id);
+    let running: Promise<{ id: string }>[] = [];
+    await prisma.$transaction(
+      async (tx) => {
+        await tx.$queryRaw`SELECT id FROM stores WHERE id = ${lkeId}::uuid FOR UPDATE`;
+        running = [
+          createReview(buyerId, { orderItemId: i1.id, rating: 1 }),
+          createReview(buyerId, { orderItemId: i2.id, rating: 1 }),
+        ];
+        await new Promise((r) => setTimeout(r, 300));
+      },
+      { timeout: 10000 },
+    );
+    const r = await Promise.allSettled(running);
+    expect(r.every((x) => x.status === "fulfilled")).toBe(true);
+    const prods = await prisma.product.findMany({ where: { storeId: lkeId, ratingCount: { gt: 0 } } });
+    const num = prods.reduce((s, p) => s + Number(p.ratingAvg) * p.ratingCount, 0);
+    const den = prods.reduce((s, p) => s + p.ratingCount, 0);
+    const store = await prisma.store.findUniqueOrThrow({ where: { id: lkeId } });
+    expect(Number(store.ratingAvg)).toBeCloseTo(num / den, 2);
   });
 
   it("includes ratingCount and the first reviews page in product detail", async () => {
