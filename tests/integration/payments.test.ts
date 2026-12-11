@@ -18,6 +18,7 @@ import {
   getPaymentForUser,
   refreshPaymentFromGateway,
   simulatePayment,
+  transitionPayment,
 } from "@/lib/payments";
 import { expireOverduePayments } from "@/lib/jobs/expire-orders";
 import { POST as webhookPOST } from "@/app/api/webhooks/midtrans/route";
@@ -104,6 +105,36 @@ describe("payments", () => {
       signatureValid: true,
       httpStatus: 200,
     });
+  });
+
+  it("transitionPayment waits for a concurrent order write and keeps its statusHistory entry", async () => {
+    const co = await checkout();
+    const orderId = (await loadPayment(co.paymentId)).orders[0].id;
+    const sellerEntry = { status: "PENDING_PAYMENT", at: "2026-12-10T00:00:00.000Z", note: "concurrent" };
+    let release!: () => void;
+    const held = new Promise<void>((r) => (release = r));
+    let locked!: () => void;
+    const gotLock = new Promise<void>((r) => (locked = r));
+    const writer = prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM orders WHERE id = ${orderId}::uuid FOR UPDATE`;
+      locked();
+      await held;
+      const cur = await tx.order.findUniqueOrThrow({ where: { id: orderId } });
+      await tx.order.update({
+        where: { id: orderId },
+        data: { statusHistory: [...(cur.statusHistory as object[]), sellerEntry] },
+      });
+    });
+    await gotLock;
+    const transition = prisma.$transaction((tx) =>
+      transitionPayment(tx, co.paymentId, { payment: "SETTLEMENT", order: "PAID" }, "Pembayaran diterima"),
+    );
+    await new Promise((r) => setTimeout(r, 400));
+    release();
+    await Promise.all([writer, transition]);
+    const o = await prisma.order.findUniqueOrThrow({ where: { id: orderId } });
+    expect(o.status).toBe("PAID");
+    expect((o.statusHistory as { note?: string }[]).map((h) => h.note)).toEqual([undefined, "concurrent", "Pembayaran diterima"]);
   });
 
   it("duplicate settlement is ignored: stock unchanged, one log row per call", async () => {

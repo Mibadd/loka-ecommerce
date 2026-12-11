@@ -13,6 +13,7 @@ let dir: string;
 beforeEach(async () => {
   dir = await mkdtemp(path.join(tmpdir(), "loka-up-"));
   vi.stubEnv("UPLOAD_DIR", dir);
+  vi.stubEnv("BLOB_READ_WRITE_TOKEN", ""); // never hit real Blob
 });
 afterEach(async () => {
   vi.unstubAllEnvs();

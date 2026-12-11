@@ -65,6 +65,19 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
         </Link>
       )}
 
+      {o.status === "CANCELLED" && o.cancelReason && (
+        <p className="rounded-card border border-danger/40 bg-danger/10 p-3 text-sm">
+          Dibatalkan: {o.cancelReason}.
+          {o.refundAmount > 0 && (
+            <>
+              {" "}
+              Dana <span className="font-mono tabular-nums">{formatRupiah(o.refundAmount)}</span> dikembalikan ke
+              pembeli (simulasi).
+            </>
+          )}
+        </p>
+      )}
+
       {o.canConfirm && (
         <div className="flex flex-col gap-2 rounded-card border border-border bg-surface p-4">
           {o.status === "DELIVERED" && o.autoCompleteAt && (
@@ -152,6 +165,7 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
               />
               <p className={idx === 0 ? "font-semibold" : "text-ink-2"}>{statusLabel(h.status)}</p>
               <p className="text-xs text-ink-2">{formatWib(h.at)}</p>
+              {h.note && <p className="text-xs text-ink-2">{h.note}</p>}
             </li>
           ))}
         </ol>

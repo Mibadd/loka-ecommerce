@@ -122,6 +122,39 @@ describe("seller products", () => {
     expect(item.variantLabelSnapshot).toBe("Hitam / M");
   });
 
+  it("omitted variant referenced by a concurrent uncommitted cart insert is deactivated, not deleted or 500", async () => {
+    const { id } = await createProduct(
+      lkeId,
+      baseInput({
+        variants: [
+          { color: "Hitam", size: "M", price: 150_000, stock: 5, isActive: true },
+          { color: "Hitam", size: "L", price: 150_000, stock: 5, isActive: true },
+        ],
+      }),
+    );
+    const p = await load(id);
+    const [m, l] = ["M", "L"].map((sz) => p.variants.find((v) => v.size === sz)!);
+    const cart = await prisma.cart.upsert({ where: { userId: buyerId }, create: { userId: buyerId }, update: {} });
+    let release!: () => void;
+    const held = new Promise<void>((r) => (release = r));
+    let inserted!: () => void;
+    const gotInsert = new Promise<void>((r) => (inserted = r));
+    const buyer = prisma.$transaction(async (tx) => {
+      await tx.cartItem.create({ data: { cartId: cart.id, variantId: l.id, quantity: 1 } });
+      inserted();
+      await held;
+    });
+    await gotInsert;
+    const form = await formOf(lkeId, id);
+    form.variants = form.variants.filter((v) => v.id === m.id);
+    const upd = updateProduct(lkeId, id, form);
+    await new Promise((r) => setTimeout(r, 400));
+    release();
+    await Promise.all([buyer, upd]);
+    const row = await prisma.productVariant.findUniqueOrThrow({ where: { id: l.id } });
+    expect(row.isActive).toBe(false);
+  });
+
   it("omitted variants: deleted when unreferenced, deactivated when referenced", async () => {
     const { id } = await createProduct(
       lkeId,

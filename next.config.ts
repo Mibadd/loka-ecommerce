@@ -1,8 +1,11 @@
 import type { NextConfig } from "next";
 
+// Set BLOB_PUBLIC_HOST (e.g. abc123.public.blob.vercel-storage.com) to pin the image host for a real launch.
+const blobHost = process.env.BLOB_PUBLIC_HOST?.trim() || "*.public.blob.vercel-storage.com";
+
 const nextConfig: NextConfig = {
   images: {
-    remotePatterns: [{ protocol: "https", hostname: "*.public.blob.vercel-storage.com" }],
+    remotePatterns: [{ protocol: "https", hostname: blobHost }],
   },
   webpack: (config, { dev }) => {
     if (dev) {

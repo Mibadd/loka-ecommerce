@@ -234,8 +234,12 @@ export async function updateProduct(
       }
       await assertCategory(tx, data.categoryId);
 
+      // Lock every existing variant (kept and omitted) in ascending id order before counting
+      // references, so a concurrent checkout/add-to-cart cannot slip in between count and delete.
+      await tx.$queryRaw`SELECT id FROM product_variants WHERE product_id = ${productId}::uuid ORDER BY id FOR UPDATE`;
       const existing = await tx.productVariant.findMany({
         where: { productId },
+        orderBy: { id: "asc" },
         include: { _count: { select: { orderItems: true, cartItems: true } } },
       });
       const existingIds = new Set(existing.map((v) => v.id));
@@ -327,6 +331,9 @@ export async function updateProduct(
     });
   } catch (e) {
     if (uniqueTarget(e) === "sku") throw skuTaken();
+    if ((e as { code?: string })?.code === "P2003") {
+      throw new AppError("STOCK_CONFLICT", "Produk baru saja dipesan. Muat ulang halaman lalu coba lagi.", 409);
+    }
     throw e;
   }
 }

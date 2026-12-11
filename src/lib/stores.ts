@@ -9,6 +9,25 @@ const CODE_CYCLE = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
 
 export { BANKS, slugify, openStoreSchema };
 
+/** JSON-safe store shape for API responses (the Prisma row carries a BigInt wallet balance). */
+export function toStoreDto(s: SellerStore) {
+  return {
+    id: s.id,
+    slug: s.slug,
+    code: s.code,
+    name: s.name,
+    description: s.description,
+    province: s.province,
+    city: s.city,
+    operatingHours: s.operatingHours,
+    logoUrl: s.logoUrl,
+    bannerUrl: s.bannerUrl,
+    bankName: s.bankName,
+    bankAccountNumber: s.bankAccountNumber,
+    bankAccountName: s.bankAccountName,
+  };
+}
+
 /** 3 uppercase chars: initials of the first three words, padded with the following letters of the name. */
 export function generateStoreCode(name: string, taken: Set<string>): string {
   const words = name.toUpperCase().split(/[^A-Z0-9]+/).filter(Boolean);

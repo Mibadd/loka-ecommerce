@@ -9,7 +9,7 @@ import { sellerNet } from "@/lib/wallet";
 import { getOrderForUser } from "@/lib/orders";
 import { isDemoMode } from "@/lib/demo";
 import { AUTO_COMPLETE_MS, confirmReceived } from "@/lib/fulfillment";
-import { getSellerOrder, listSellerOrders, parseSellerOrderTab } from "@/lib/seller-orders";
+import { getSellerOrder, listSellerOrders, parseSellerOrderTab, SELLER_ORDER_TABS } from "@/lib/seller-orders";
 
 process.env.MIDTRANS_MODE = "mock";
 
@@ -49,6 +49,19 @@ describe("seller orders", () => {
     expect(parseSellerOrderTab("bogus")).toBe("new");
     expect(parseSellerOrderTab(undefined)).toBe("new");
     expect(parseSellerOrderTab(["ready"])).toBe("new");
+  });
+
+  it("labels the first tab Perlu Diproses", () => {
+    expect(SELLER_ORDER_TABS[0]).toEqual({ value: "new", label: "Perlu Diproses" });
+  });
+
+  it("lists the new tab oldest payment first, other tabs newest first", async () => {
+    const a = await paidOrder();
+    const b = await paidOrder();
+    await prisma.order.update({ where: { id: a.id }, data: { paidAt: new Date(T.getTime() + 5 * HOUR), createdAt: new Date(T.getTime() + HOUR) } });
+    await prisma.order.update({ where: { id: b.id }, data: { paidAt: T, createdAt: T } });
+    const now = new Date(T.getTime() + 6 * HOUR);
+    expect(ids(await listSellerOrders(lkeId, "new", now))).toEqual([b.id, a.id]);
   });
 
   it("maps tabs to statuses", async () => {
@@ -133,6 +146,24 @@ describe("seller orders", () => {
     expect(d.tracking?.events.length).toBeGreaterThan(0);
   });
   describe("buyer order detail", () => {
+    it("exposes cancelReason, refundAmount and the history note for a rejected paid order", async () => {
+      const a = await paidOrder();
+      const now = new Date(T.getTime() + HOUR);
+      await rejectOrder(lkeId, a.id, { reason: "OUT_OF_STOCK" }, now);
+      const d = await getOrderForUser(buyerId, a.id, now);
+      expect(d.status).toBe("CANCELLED");
+      expect(d.cancelReason).toBe("Stok habis");
+      expect(d.refundAmount).toBe(d.total);
+      expect(d.statusHistory.at(-1)?.note).toMatch(/dikembalikan ke pembeli \(simulasi\)/);
+    });
+
+    it("has no cancelReason or refundAmount on an active order", async () => {
+      const a = await paidOrder();
+      const d = await getOrderForUser(buyerId, a.id, new Date(T.getTime() + HOUR));
+      expect(d.cancelReason).toBeNull();
+      expect(d.refundAmount).toBe(0);
+    });
+
     it("has no tracking before shipping and cannot be confirmed while PAID", async () => {
       const a = await paidOrder();
       const d = await getOrderForUser(buyerId, a.id, new Date(T.getTime() + HOUR));

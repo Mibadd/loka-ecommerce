@@ -103,15 +103,15 @@ export async function seedDatabase(prisma: PrismaClient): Promise<void> {
       city: s.city,
       province: meta.province,
       description: s.description,
-      ratingAvg: s.rating,
       bankName: meta.bankName,
       bankAccountNumber: meta.bankAccountNumber,
       bankAccountName: meta.bankAccountName,
     };
     const store = await prisma.store.upsert({
       where: { slug: s.slug },
+      // Live activity (rating) is only set on first creation; re-seeding must not reset it.
       update: data,
-      create: { slug: s.slug, ...data, walletBalance: 0 },
+      create: { slug: s.slug, ...data, ratingAvg: s.rating, walletBalance: 0 },
     });
     storeIds.set(s.slug, store.id);
   }
@@ -139,33 +139,39 @@ export async function seedDatabase(prisma: PrismaClient): Promise<void> {
       basePrice: p.price,
       compareAtPrice: p.compare_at_price,
       weightGram: p.weight_gram,
-      status: "ACTIVE" as const,
-      ratingAvg: p.rating,
-      soldCount: p.sold_count,
-      ratingCount: Math.round(p.sold_count * 0.3),
       // Later products are newer, so "Terbaru" ordering is deterministic.
       createdAt: new Date(BASE_CREATED_AT + i * HOUR_MS),
     };
+    const existed = (await prisma.product.findUnique({ where: { slug: p.slug }, select: { id: true } })) !== null;
     const product = await prisma.product.upsert({
       where: { slug: p.slug },
       update: data,
-      create: { slug: p.slug, ...data },
+      // Live activity (sales, ratings, status) is only set on first creation; re-seeding must not reset it.
+      create: {
+        slug: p.slug,
+        ...data,
+        status: "ACTIVE",
+        ratingAvg: p.rating,
+        soldCount: p.sold_count,
+        ratingCount: Math.round(p.sold_count * 0.3),
+      },
     });
 
     for (const v of p.variants) {
-      const vdata = { productId: product.id, color: v.color, size: v.size, price: v.price, stock: v.stock, isActive: true };
+      const vdata = { productId: product.id, color: v.color, size: v.size, price: v.price, stock: v.stock };
       await prisma.productVariant.upsert({
         where: { sku: v.sku },
         update: vdata,
-        create: { sku: v.sku, ...vdata },
+        create: { sku: v.sku, ...vdata, isActive: true },
       });
     }
 
     const url = "/" + p.image.replace(/^\/+/, "");
-    await prisma.productImage.deleteMany({ where: { productId: product.id } });
-    await prisma.productImage.create({
-      data: { productId: product.id, url, sortOrder: 0, isPrimary: true },
-    });
+    if (!existed) {
+      await prisma.productImage.create({
+        data: { productId: product.id, url, sortOrder: 0, isPrimary: true },
+      });
+    }
   }
 
   for (const v of catalog.vouchers) {

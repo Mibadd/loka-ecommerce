@@ -38,6 +38,9 @@ export async function transitionPayment(
 ): Promise<boolean> {
   // Serialize with any other writer of this payment (no-op if the caller already holds it).
   await tx.$queryRaw`SELECT id FROM payments WHERE id = ${paymentId}::uuid FOR UPDATE`;
+  // Then the payment's orders (lock order payment -> orders; fulfillment never takes the payment lock),
+  // so the statusHistory/status read below cannot miss a concurrent fulfillment write.
+  await tx.$queryRaw`SELECT id FROM orders WHERE payment_id = ${paymentId}::uuid ORDER BY id FOR UPDATE`;
   const payment = await tx.payment.findUnique({
     where: { id: paymentId },
     include: { orders: { include: { items: true } } },

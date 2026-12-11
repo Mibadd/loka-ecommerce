@@ -19,6 +19,7 @@ import {
   SELLER_RESPONSE_MS,
   shipOrder,
 } from "@/lib/fulfillment";
+import { visibleEvents, type TrackingEvent } from "@/lib/tracking";
 import { advanceDueOrders } from "@/lib/jobs/advance-orders";
 import { POST as demoPost } from "@/app/api/demo/advance-order/route";
 
@@ -193,6 +194,17 @@ describe("fulfillment", () => {
     expect(await prisma.walletTransaction.count({ where: { orderId: s.id, type: "ESCROW_RELEASE" } })).toBe(1);
     await expect(confirmReceived(buyerId, s.id, now)).resolves.toBeUndefined();
     expect(await prisma.walletTransaction.count({ where: { orderId: s.id, type: "ESCROW_RELEASE" } })).toBe(1);
+  });
+
+  it("confirmReceived from SHIPPED leaves no tracking event after the confirm time", async () => {
+    const s = await shipped();
+    const now = new Date(T.getTime() + HOUR);
+    await confirmReceived(buyerId, s.id, now);
+    const shipment = await prisma.shipment.findUniqueOrThrow({ where: { orderId: s.id } });
+    const later = visibleEvents(shipment.trackingHistory as unknown as TrackingEvent[], new Date(now.getTime() + 3 * 24 * HOUR));
+    expect(later.every((e) => Date.parse(e.at) <= now.getTime())).toBe(true);
+    expect(later[0]).toMatchObject({ status: "DELIVERED", description: "Paket diterima", at: now.toISOString() });
+    expect(later.filter((e) => e.status === "DELIVERED")).toHaveLength(1);
   });
 
   it("confirmReceived rejects wrong states", async () => {

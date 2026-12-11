@@ -59,4 +59,31 @@ describe("seedDatabase", () => {
     expect(await prisma.productImage.count()).toBe(10);
     expect(await prisma.user.count()).toBe(5);
   });
+
+  it("re-seeding keeps live activity (sold count, ratings, status, variant state, images)", async () => {
+    const product = await prisma.product.findFirstOrThrow({ include: { variants: true } });
+    const store = await prisma.store.findUniqueOrThrow({ where: { id: product.storeId } });
+    await prisma.product.update({
+      where: { id: product.id },
+      data: { soldCount: 777, ratingAvg: 3.2, ratingCount: 99, status: "ARCHIVED" },
+    });
+    await prisma.productVariant.update({ where: { id: product.variants[0].id }, data: { isActive: false } });
+    await prisma.productImage.deleteMany({ where: { productId: product.id } });
+    await prisma.productImage.create({
+      data: { productId: product.id, url: "/uploads/2026/12/mine.png", sortOrder: 0, isPrimary: true },
+    });
+    await prisma.store.update({ where: { id: store.id }, data: { ratingAvg: 2.5 } });
+
+    await seedDatabase(prisma);
+
+    const after = await prisma.product.findUniqueOrThrow({ where: { id: product.id } });
+    expect(after.soldCount).toBe(777);
+    expect(Number(after.ratingAvg)).toBeCloseTo(3.2, 5);
+    expect(after.ratingCount).toBe(99);
+    expect(after.status).toBe("ARCHIVED");
+    expect((await prisma.productVariant.findUniqueOrThrow({ where: { id: product.variants[0].id } })).isActive).toBe(false);
+    const images = await prisma.productImage.findMany({ where: { productId: product.id } });
+    expect(images.map((i) => i.url)).toEqual(["/uploads/2026/12/mine.png"]);
+    expect(Number((await prisma.store.findUniqueOrThrow({ where: { id: store.id } })).ratingAvg)).toBeCloseTo(2.5, 5);
+  });
 });

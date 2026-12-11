@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { detectImageType, isAllowedImageUrl } from "@/lib/storage";
 
 const bytes = (...n: number[]) => new Uint8Array(n);
@@ -31,5 +31,36 @@ describe("isAllowedImageUrl", () => {
     expect(isAllowedImageUrl("javascript:alert(1)")).toBe(false);
     expect(isAllowedImageUrl("//evil.com/x.png")).toBe(false);
     expect(isAllowedImageUrl("http://abc.public.blob.vercel-storage.com/x.png")).toBe(false);
+  });
+});
+
+describe("isAllowedImageUrl hardening", () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("rejects encoded traversal, query, fragment and backslash on local paths", () => {
+    for (const u of [
+      "/uploads/%2e%2e/.env",
+      "/uploads/a%2fb.png",
+      "/uploads/a.png?x=1",
+      "/uploads/a.png#frag",
+      "/uploads/a\\b.png",
+      "/uploads/./a.png",
+      "/uploads//a.png",
+    ]) {
+      expect(isAllowedImageUrl(u), u).toBe(false);
+    }
+  });
+
+  it("accepts any blob store host when BLOB_PUBLIC_HOST is unset", () => {
+    vi.stubEnv("BLOB_PUBLIC_HOST", "");
+    expect(isAllowedImageUrl("https://other.public.blob.vercel-storage.com/x.png")).toBe(true);
+  });
+
+  it("pins to the configured host when BLOB_PUBLIC_HOST is set", () => {
+    vi.stubEnv("BLOB_PUBLIC_HOST", "abc123.public.blob.vercel-storage.com");
+    expect(isAllowedImageUrl("https://abc123.public.blob.vercel-storage.com/product/x.png")).toBe(true);
+    expect(isAllowedImageUrl("https://other.public.blob.vercel-storage.com/product/x.png")).toBe(false);
+    expect(isAllowedImageUrl("http://abc123.public.blob.vercel-storage.com/x.png")).toBe(false);
+    expect(isAllowedImageUrl("/uploads/2026/12/a.png")).toBe(true);
   });
 });

@@ -54,13 +54,27 @@ export async function saveImage(bytes: Uint8Array, purpose: ImagePurpose): Promi
   return { url: `/uploads/${yyyy}/${mm}/${name}` };
 }
 
+const LOCAL_IMAGE = /^\/(uploads|assets)(\/[A-Za-z0-9][A-Za-z0-9_-]*(\.[A-Za-z0-9_-]+)*)+$/;
+
+/**
+ * Allowed image sources: local /uploads|/assets paths with plain segments, or https Vercel Blob URLs.
+ * With BLOB_PUBLIC_HOST set, only that exact host is accepted; unset, any store host (dev/portfolio).
+ */
 export function isAllowedImageUrl(url: string): boolean {
-  if (url.startsWith("/uploads/") || url.startsWith("/assets/")) {
-    return !url.includes("..") && !url.includes("\\");
+  if (url.startsWith("/")) {
+    if (/[%?#\\]/.test(url) || !LOCAL_IMAGE.test(url)) return false;
+    try {
+      return new URL(url, "http://x").pathname === url;
+    } catch {
+      return false;
+    }
   }
   try {
     const u = new URL(url);
-    return u.protocol === "https:" && /^[a-z0-9-]+\.public\.blob\.vercel-storage\.com$/i.test(u.hostname);
+    if (u.protocol !== "https:" || u.username || u.password || u.port) return false;
+    const pinned = process.env.BLOB_PUBLIC_HOST?.trim().toLowerCase();
+    if (pinned) return u.hostname === pinned;
+    return /^[a-z0-9-]+\.public\.blob\.vercel-storage\.com$/i.test(u.hostname);
   } catch {
     return false;
   }

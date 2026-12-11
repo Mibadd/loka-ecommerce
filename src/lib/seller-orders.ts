@@ -12,7 +12,7 @@ import type { OrderAddress } from "@/lib/orders";
 export type SellerOrderTab = "new" | "ready" | "shipped" | "completed" | "cancelled";
 
 export const SELLER_ORDER_TABS: { value: SellerOrderTab; label: string }[] = [
-  { value: "new", label: "Pesanan Baru" },
+  { value: "new", label: "Perlu Diproses" },
   { value: "ready", label: "Siap Dikirim" },
   { value: "shipped", label: "Dikirim" },
   { value: "completed", label: "Selesai" },
@@ -130,7 +130,8 @@ export async function listSellerOrders(
   await advanceDueForStore(storeId, now);
   const rows = await prisma.order.findMany({
     where: tabWhere(storeId, tab),
-    orderBy: { createdAt: "desc" },
+    // The "new" tab puts the most urgent (oldest payment) first.
+    orderBy: tab === "new" ? [{ paidAt: "asc" }, { id: "asc" }] : { createdAt: "desc" },
     take: 100,
     include: { items: { orderBy: { id: "asc" } } },
   });

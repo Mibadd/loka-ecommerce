@@ -237,7 +237,21 @@ export async function confirmReceived(buyerId: string, orderId: string, now: Dat
     const history = historyOf(o);
     if (o.status === "SHIPPED") {
       history.push(entry("DELIVERED", now, "Paket diterima"));
-      await tx.shipment.updateMany({ where: { orderId: o.id }, data: { status: "DELIVERED", deliveredAt: now } });
+      // Drop the planned future events; the parcel counts as received now.
+      const planned = Array.isArray(o.shipment?.trackingHistory) ? (o.shipment!.trackingHistory as unknown as TrackingEvent[]) : [];
+      const happened = planned.filter((e) => e.status !== "DELIVERED" && Date.parse(e.at) <= now.getTime());
+      const trackingHistory: TrackingEvent[] = [
+        ...happened,
+        { at: now.toISOString(), status: "DELIVERED", description: "Paket diterima" },
+      ];
+      await tx.shipment.updateMany({
+        where: { orderId: o.id },
+        data: {
+          status: "DELIVERED",
+          deliveredAt: now,
+          trackingHistory: trackingHistory as unknown as Prisma.InputJsonValue,
+        },
+      });
     }
     history.push(entry("COMPLETED", now, "Pesanan dikonfirmasi pembeli"));
     await completeOrder(tx, o, "BUYER", now, history);

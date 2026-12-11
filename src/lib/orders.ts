@@ -75,6 +75,8 @@ export type OrderDetail = {
   shippingDiscount: number;
   total: number;
   statusHistory: { status: OrderStatus; at: string; note?: string }[];
+  cancelReason: string | null;
+  refundAmount: number;
   tracking: { trackingNumber: string; courierName: string; events: TrackingEvent[] } | null;
   canConfirm: boolean;
   autoCompleteAt: string | null;
@@ -173,6 +175,8 @@ export async function getOrderForUser(userId: string, orderId: string, now: Date
     shippingDiscount: o.shippingDiscount,
     total: o.totalAmount,
     statusHistory: history as unknown as OrderDetail["statusHistory"],
+    cancelReason: o.cancelReason,
+    refundAmount: o.refundAmount,
     tracking:
       o.shipment && o.shipment.trackingNumber
         ? {

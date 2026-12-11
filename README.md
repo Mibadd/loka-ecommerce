@@ -96,7 +96,7 @@ Matikan `DEMO_MODE` sebelum peluncuran sungguhan: selama aktif, pembeli atau pem
 
 ## Upload gambar
 
-Gambar produk dan toko disimpan di `public/uploads/` (diabaikan git) selama `BLOB_READ_WRITE_TOKEN` kosong, cukup untuk pengembangan lokal. Jika `BLOB_READ_WRITE_TOKEN` diisi (token Vercel Blob), gambar diunggah ke Blob. Di production tanpa token, upload ditolak dengan error `STORAGE_NOT_CONFIGURED` karena filesystem Vercel tidak bisa ditulis.
+Gambar produk dan toko disimpan di `public/uploads/` (diabaikan git) selama `BLOB_READ_WRITE_TOKEN` kosong, cukup untuk pengembangan lokal. Jika `BLOB_READ_WRITE_TOKEN` diisi (token Vercel Blob), gambar diunggah ke Blob. Di production tanpa token, upload ditolak dengan error `STORAGE_NOT_CONFIGURED` karena filesystem Vercel tidak bisa ditulis. Untuk peluncuran sungguhan, isi juga `BLOB_PUBLIC_HOST` (misalnya `abc123.public.blob.vercel-storage.com`) agar hanya host Blob milikmu yang diterima untuk gambar (validasi URL dan `images.remotePatterns` Next.js). Jika kosong, semua host `*.public.blob.vercel-storage.com` diterima (cukup untuk development/portofolio).
 
 ## Pembayaran
 
@@ -176,6 +176,7 @@ Target: Vercel dengan PostgreSQL di Neon atau Supabase.
    - `MIDTRANS_MODE="sandbox"`, `MIDTRANS_SERVER_KEY`, `NEXT_PUBLIC_MIDTRANS_CLIENT_KEY`, `NEXT_PUBLIC_MIDTRANS_SNAP_URL`
    - `CRON_SECRET`
    - `BLOB_READ_WRITE_TOKEN` (wajib agar upload gambar berfungsi di production)
+   - `BLOB_PUBLIC_HOST` (host Blob milikmu; wajib diisi untuk peluncuran sungguhan agar host gambar dikunci)
    - `DEMO_MODE` ("true" hanya untuk deploy demo/portofolio; kosongkan saat peluncuran sungguhan)
    - `NEXT_PUBLIC_APP_URL` (URL publik aplikasi; dipakai sebagai `metadataBase` untuk URL absolut Open Graph)
 5. Daftarkan `https://<domain>/api/webhooks/midtrans` sebagai Payment Notification URL di dashboard Midtrans Sandbox.
