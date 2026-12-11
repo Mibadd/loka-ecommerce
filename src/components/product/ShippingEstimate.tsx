@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { Truck } from "lucide-react";
 import { getShippingOptions } from "@/lib/shipping-simulator";
 import { formatRupiah } from "@/lib/money";
@@ -10,11 +11,13 @@ export function ShippingEstimate({
   dest,
   weightGram,
   isDefaultDest,
+  loggedIn = false,
 }: {
   origin: Place;
   dest: Place;
   weightGram: number;
   isDefaultDest: boolean;
+  loggedIn?: boolean;
 }) {
   const reg = getShippingOptions({ origin, dest, weightGram })
     .filter((o) => o.service === "REG")
@@ -30,8 +33,13 @@ export function ShippingEstimate({
         </p>
         <p className="text-xs text-ink-2">
           {reg.courierName} Reguler &middot; estimasi {reg.etd} &middot; dikirim dari {origin.city}
-          {isDefaultDest && " (tujuan contoh, masuk untuk memakai alamatmu)"}
+          {isDefaultDest && !loggedIn && " (tujuan contoh, masuk untuk memakai alamatmu)"}
         </p>
+        {isDefaultDest && loggedIn && (
+          <Link href="/account/addresses" className="text-xs font-medium text-accent hover:underline">
+            Tambahkan alamat untuk estimasi akurat
+          </Link>
+        )}
       </div>
     </div>
   );

@@ -4,7 +4,8 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import type { CartGroup, CartLine, CartView } from "@/lib/cart";
 
-export const CART_KEY = ["cart"] as const;
+export const cartKey = (userId: string | null | undefined) => ["cart", userId ?? "anon"] as const;
+const CART_SCOPE = { id: "cart" } as const;
 
 export class CartApiError extends Error {
   constructor(public status: number, public code: string, message: string) {
@@ -55,8 +56,9 @@ function mapLines(cart: CartView, fn: (line: CartLine, group: CartGroup) => Cart
   );
 }
 
-export function useCart(opts: { enabled?: boolean; initialData?: CartView } = {}) {
-  const { enabled = true, initialData } = opts;
+export function useCart(opts: { userId?: string | null; enabled?: boolean; initialData?: CartView } = {}) {
+  const { userId, enabled = true, initialData } = opts;
+  const CART_KEY = cartKey(userId);
   const qc = useQueryClient();
 
   const query = useQuery({
@@ -77,6 +79,7 @@ export function useCart(opts: { enabled?: boolean; initialData?: CartView } = {}
   ) {
     return {
       mutationKey: CART_KEY,
+      scope: CART_SCOPE,
       mutationFn,
       onMutate: async (v: V) => {
         await qc.cancelQueries({ queryKey: CART_KEY });
@@ -94,6 +97,7 @@ export function useCart(opts: { enabled?: boolean; initialData?: CartView } = {}
 
   const add = useMutation({
     mutationKey: CART_KEY,
+    scope: CART_SCOPE,
     mutationFn: (v: { variantId: string; quantity: number }) => request("/api/cart", { method: "POST", body: v }),
     onSuccess: (data) => qc.setQueryData(CART_KEY, data),
   });

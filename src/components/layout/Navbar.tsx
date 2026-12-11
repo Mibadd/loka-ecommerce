@@ -1,9 +1,10 @@
 import Link from "next/link";
 import { User } from "lucide-react";
-import { auth, signOut } from "@/lib/auth";
+import { auth } from "@/lib/auth";
 import { getCart } from "@/lib/cart";
 import { Logo } from "./Logo";
 import { CartButton } from "./CartButton";
+import { SignOutButton } from "./SignOutButton";
 import { SearchBox } from "@/components/search/SearchBox";
 
 export async function Navbar() {
@@ -20,7 +21,7 @@ export async function Navbar() {
           <SearchBox />
         </div>
         <nav aria-label="Akun dan keranjang" className="flex items-center gap-1">
-          <CartButton loggedIn={!!userId} initialCount={count} />
+          <CartButton userId={userId ?? null} initialCount={count} />
           {userId ? (
             <details className="group relative hidden md:block">
               <summary
@@ -33,14 +34,7 @@ export async function Navbar() {
                 <p className="truncate px-3 py-2 font-medium">{name}</p>
                 <Link href="/account" className="block px-3 py-2 hover:bg-muted">Akun Saya</Link>
                 <Link href="/orders" className="block px-3 py-2 hover:bg-muted">Pesanan</Link>
-                <form
-                  action={async () => {
-                    "use server";
-                    await signOut({ redirectTo: "/" });
-                  }}
-                >
-                  <button type="submit" className="block w-full px-3 py-2 text-left hover:bg-muted">Keluar</button>
-                </form>
+                <SignOutButton className="block w-full px-3 py-2 text-left hover:bg-muted" />
               </div>
             </details>
           ) : (

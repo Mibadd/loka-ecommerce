@@ -11,8 +11,8 @@ import { QuantityStepper } from "@/components/product/QuantityStepper";
 import { TierBadge } from "@/components/product/TierBadge";
 import type { StoreTier } from "@prisma/client";
 
-function CartLineRow({ line, onNavigate }: { line: CartLine; onNavigate?: () => void }) {
-  const { update, remove } = useCart({ enabled: false });
+function CartLineRow({ line, userId, onNavigate }: { line: CartLine; userId: string; onNavigate?: () => void }) {
+  const { update, remove } = useCart({ userId, enabled: false });
   const unavailable = !line.isAvailable;
   return (
     <li className="flex gap-3 py-3">
@@ -61,7 +61,7 @@ function CartLineRow({ line, onNavigate }: { line: CartLine; onNavigate?: () => 
           )}
           <button
             type="button"
-            aria-label="Hapus"
+            aria-label={`Hapus ${line.productName}`}
             title="Hapus"
             onClick={() => remove.mutate({ id: line.id })}
             className="inline-flex size-8 items-center justify-center rounded-control text-ink-2 hover:bg-muted hover:text-danger focus-visible:ring-2 focus-visible:ring-accent"
@@ -74,8 +74,8 @@ function CartLineRow({ line, onNavigate }: { line: CartLine; onNavigate?: () => 
   );
 }
 
-export function CartStoreGroup({ group, onNavigate }: { group: CartGroup; onNavigate?: () => void }) {
-  const { toggleStore } = useCart({ enabled: false });
+export function CartStoreGroup({ group, userId, onNavigate }: { group: CartGroup; userId: string; onNavigate?: () => void }) {
+  const { toggleStore } = useCart({ userId, enabled: false });
   const available = group.items.filter((l) => l.isAvailable);
   const selected = available.filter((l) => l.isSelected).length;
   const all = available.length > 0 && selected === available.length;
@@ -97,7 +97,7 @@ export function CartStoreGroup({ group, onNavigate }: { group: CartGroup; onNavi
       </header>
       <ul className="divide-y divide-border">
         {group.items.map((l) => (
-          <CartLineRow key={l.id} line={l} onNavigate={onNavigate} />
+          <CartLineRow key={l.id} line={l} userId={userId} onNavigate={onNavigate} />
         ))}
       </ul>
     </section>

@@ -13,16 +13,17 @@ export function AddToCart({
   slug,
   variants,
   compareAtPrice,
-  loggedIn,
+  userId,
 }: {
   slug: string;
   variants: PickerVariant[];
   compareAtPrice: number | null;
-  loggedIn: boolean;
+  userId: string | null;
 }) {
+  const loggedIn = !!userId;
   const router = useRouter();
   const openCart = useUiStore((s) => s.openCart);
-  const { add } = useCart({ enabled: false });
+  const { add } = useCart({ userId, enabled: false });
 
   const colors = uniq(variants.filter((v) => v.isActive && v.color).map((v) => v.color as string));
   const [colorPick, setColor] = useState<string | null>(null);

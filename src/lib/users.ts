@@ -25,3 +25,25 @@ export async function registerUser(input: { fullName: string; email: string; pas
     throw e;
   }
 }
+
+export const profileSchema = z.object({
+  fullName: z.string().trim().min(2).max(80),
+  phone: z
+    .string()
+    .trim()
+    .regex(/^(\+62|0)8\d{7,12}$/, "Nomor telepon tidak valid")
+    .or(z.literal(""))
+    .optional(),
+});
+
+export async function updateProfile(
+  userId: string,
+  input: { fullName: string; phone?: string },
+): Promise<{ id: string; fullName: string; phone: string | null }> {
+  const data = profileSchema.parse(input);
+  return prisma.user.update({
+    where: { id: userId },
+    data: { fullName: data.fullName, phone: data.phone || null },
+    select: { id: true, fullName: true, phone: true },
+  });
+}

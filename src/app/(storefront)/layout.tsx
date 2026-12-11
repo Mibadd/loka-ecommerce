@@ -12,7 +12,7 @@ export default async function StorefrontLayout({ children }: { children: React.R
       <main className="mx-auto min-h-[60vh] max-w-7xl px-4 py-6 md:px-6">{children}</main>
       <Footer />
       <BottomTabBar />
-      <CartDrawer loggedIn={!!session?.user?.id} />
+      <CartDrawer userId={session?.user?.id ?? null} />
     </>
   );
 }

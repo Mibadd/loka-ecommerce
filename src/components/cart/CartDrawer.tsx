@@ -11,11 +11,12 @@ import { CartStoreGroup } from "./CartStoreGroup";
 import { CheckoutButton } from "./CheckoutButton";
 import { EmptyCart } from "./EmptyCart";
 
-export function CartDrawer({ loggedIn }: { loggedIn: boolean }) {
+export function CartDrawer({ userId }: { userId: string | null }) {
+  const loggedIn = !!userId;
   const open = useUiStore((s) => s.cartOpen);
   const setOpen = useUiStore((s) => s.setCartOpen);
   const close = useUiStore((s) => s.closeCart);
-  const { cart, isLoading } = useCart({ enabled: loggedIn });
+  const { cart, isLoading } = useCart({ userId, enabled: loggedIn });
 
   return (
     <Sheet open={open && loggedIn} onOpenChange={setOpen}>
@@ -43,7 +44,7 @@ export function CartDrawer({ loggedIn }: { loggedIn: boolean }) {
           ) : (
             <div className="flex flex-col gap-3">
               {cart.groups.map((g) => (
-                <CartStoreGroup key={g.store.id} group={g} onNavigate={close} />
+                <CartStoreGroup key={g.store.id} group={g} userId={userId!} onNavigate={close} />
               ))}
             </div>
           )}

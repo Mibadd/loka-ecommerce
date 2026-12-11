@@ -9,10 +9,11 @@ import { useUiStore } from "@/stores/ui-store";
 const cls =
   "relative hidden size-10 items-center justify-center rounded-control hover:bg-muted focus-visible:ring-2 focus-visible:ring-accent md:inline-flex";
 
-export function CartButton({ loggedIn, initialCount }: { loggedIn: boolean; initialCount: number }) {
+export function CartButton({ userId, initialCount }: { userId: string | null; initialCount: number }) {
+  const loggedIn = !!userId;
   const pathname = usePathname();
   const openCart = useUiStore((s) => s.openCart);
-  const { cart } = useCart({ enabled: loggedIn });
+  const { cart } = useCart({ userId, enabled: loggedIn });
   const count = loggedIn ? (cart?.totalCount ?? initialCount) : 0;
   const label = count > 0 ? `Keranjang, ${count} barang` : "Keranjang";
 

@@ -14,7 +14,7 @@ export default async function CartPage() {
   return (
     <div className="flex flex-col gap-6 pb-40 lg:pb-0">
       <h1 className="text-2xl font-bold">Keranjang</h1>
-      <CartPageClient initialCart={cart} />
+      <CartPageClient initialCart={cart} userId={userId} />
     </div>
   );
 }

@@ -2,22 +2,10 @@ import { z } from "zod";
 import type { Address } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { AppError } from "@/lib/errors";
-import { PROVINCES } from "@/lib/regions";
 
-export const addressSchema = z.object({
-  label: z.string().trim().min(1).max(40),
-  recipientName: z.string().trim().min(2).max(80),
-  phone: z.string().regex(/^(\+62|0)8\d{7,12}$/, "Nomor telepon tidak valid"),
-  province: z.string().refine((p) => PROVINCES.includes(p), "Provinsi tidak valid"),
-  city: z.string().trim().min(2).max(80),
-  district: z.string().trim().min(2).max(80),
-  postalCode: z.string().regex(/^\d{5}$/, "Kode pos harus 5 digit"),
-  fullAddress: z.string().trim().min(5).max(300),
-  isDefault: z.boolean().optional(),
-});
-export const addressPatchSchema = addressSchema.partial();
+import { addressSchema, addressPatchSchema, type AddressInput } from "@/lib/address-schema";
 
-export type AddressInput = z.input<typeof addressSchema>;
+export { addressSchema, addressPatchSchema, type AddressInput } from "@/lib/address-schema";
 
 export async function listAddresses(userId: string): Promise<Address[]> {
   return prisma.address.findMany({ where: { userId }, orderBy: [{ isDefault: "desc" }, { createdAt: "asc" }] });

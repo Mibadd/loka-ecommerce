@@ -44,7 +44,7 @@ export default async function ProductPage({ params }: Props) {
       </nav>
 
       <div className="grid gap-8 md:grid-cols-2 lg:gap-12">
-        <Gallery images={product.images} alt={product.name} />
+        <Gallery key={product.slug} images={product.images} alt={product.name} />
 
         <div className="flex flex-col gap-6">
           <header className="flex flex-col gap-2">
@@ -58,10 +58,11 @@ export default async function ProductPage({ params }: Props) {
           </header>
 
           <AddToCart
+            key={product.slug}
             slug={product.slug}
             variants={product.variants}
             compareAtPrice={product.compareAtPrice}
-            loggedIn={!!userId}
+            userId={userId ?? null}
           />
 
           <ShippingEstimate
@@ -69,6 +70,7 @@ export default async function ProductPage({ params }: Props) {
             dest={dest}
             weightGram={product.weightGram}
             isDefaultDest={!addr}
+            loggedIn={!!userId}
           />
 
           <Link

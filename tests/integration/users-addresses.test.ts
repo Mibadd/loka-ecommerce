@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { resetDb } from "../setup/db";
 import { prisma } from "@/lib/prisma";
 import { AppError } from "@/lib/errors";
-import { registerUser } from "@/lib/users";
+import { registerUser, updateProfile } from "@/lib/users";
 import { createAddress, deleteAddress, listAddresses, updateAddress } from "@/lib/addresses";
 
 const addr = (over: Record<string, unknown> = {}) => ({
@@ -110,5 +110,26 @@ describe("addresses", () => {
     const theirs = (await listAddresses(buyer.id))[0];
     await expect(updateAddress(userId, theirs.id, { label: "x" })).rejects.toMatchObject({ code: "NOT_FOUND", status: 404 });
     await expect(deleteAddress(userId, theirs.id)).rejects.toMatchObject({ code: "NOT_FOUND" });
+  });
+});
+
+describe("updateProfile", () => {
+  let userId: string;
+  beforeEach(async () => {
+    await resetDb();
+    userId = (await registerUser({ fullName: "Siti Aminah", email: "siti@example.com", password: "rahasia123" })).id;
+  });
+
+  it("updates name and phone", async () => {
+    const u = await updateProfile(userId, { fullName: "  Siti A  ", phone: "081234567890" });
+    expect(u).toMatchObject({ fullName: "Siti A", phone: "081234567890" });
+    expect((await prisma.user.findUniqueOrThrow({ where: { id: userId } })).phone).toBe("081234567890");
+  });
+
+  it("clears phone when empty and rejects invalid input", async () => {
+    await updateProfile(userId, { fullName: "Siti A", phone: "081234567890" });
+    expect((await updateProfile(userId, { fullName: "Siti A", phone: "" })).phone).toBeNull();
+    await expect(updateProfile(userId, { fullName: "S", phone: "" })).rejects.toBeInstanceOf(ZodError);
+    await expect(updateProfile(userId, { fullName: "Siti", phone: "123" })).rejects.toBeInstanceOf(ZodError);
   });
 });

@@ -1,7 +1,7 @@
 "use client";
 
 import Image from "next/image";
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { X } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 
@@ -11,7 +11,6 @@ export function Gallery({ images, alt }: { images: GalleryImage[]; alt: string }
   const [active, setActive] = useState(0);
   const [zoom, setZoom] = useState<{ x: number; y: number } | null>(null);
   const [full, setFull] = useState(false);
-  const pointer = useRef<string>("mouse");
   const list = images.length ? images : [{ id: "fallback", url: "/assets/brand/loka-icon.svg" }];
   const current = list[Math.min(active, list.length - 1)];
 
@@ -26,12 +25,9 @@ export function Gallery({ images, alt }: { images: GalleryImage[]; alt: string }
       <button
         type="button"
         aria-label="Perbesar gambar"
-        onPointerDown={(e) => (pointer.current = e.pointerType)}
         onPointerMove={onMove}
         onPointerLeave={() => setZoom(null)}
-        onClick={() => {
-          if (pointer.current !== "mouse") setFull(true);
-        }}
+        onClick={() => setFull(true)}
         className="relative aspect-[3/4] w-full overflow-hidden rounded-card border border-border bg-muted focus-visible:ring-2 focus-visible:ring-accent md:flex-1 md:cursor-zoom-in"
       >
         <Image
