@@ -79,6 +79,7 @@ export function CheckoutClient({
   async function requote(next: FormState) {
     const id = ++seq.current;
     setLoading(true);
+    setTotalChange(null); // any change of courier/voucher/address supersedes the notice
     try {
       let state = next;
       let q = await postQuote(state);
@@ -143,15 +144,17 @@ export function CheckoutClient({
           setStockIssues(json.details as StockIssue[]);
           break;
         case "TOTAL_CHANGED":
-          setTotalChange(json.details as TotalChange);
           await requote(form);
+          setTotalChange(json.details as TotalChange);
           break;
         case "CHECKOUT_BUSY":
           toast.error("Sedang ramai, silakan coba lagi");
           break;
         case "VOUCHER_INVALID":
-          setVoucherErrors(json.details as PricingError[]);
           toast.error("Ada voucher yang tidak bisa dipakai");
+          // Bring the summary in line with the server, then keep the server's voucher errors shown.
+          await requote(form);
+          setVoucherErrors(Array.isArray(json.details) ? (json.details as PricingError[]) : null);
           break;
         case "EMPTY":
           toast.error(json.message);

@@ -21,8 +21,18 @@ const jetbrainsMono = JetBrains_Mono({
   weight: ["400", "500"],
 });
 
+/** NEXT_PUBLIC_APP_URL if it parses as a URL; a typo must not break every page's metadata. */
+function appBaseUrl(): URL {
+  const appUrl = process.env.NEXT_PUBLIC_APP_URL?.trim();
+  try {
+    return new URL(appUrl || "http://localhost:3000");
+  } catch {
+    return new URL("http://localhost:3000");
+  }
+}
+
 export const metadata: Metadata = {
-  metadataBase: new URL(process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000"),
+  metadataBase: appBaseUrl(),
   title: "LOKA - Marketplace Fashion Minimalis",
   description: "LOKA, marketplace multi-toko untuk busana dan gaya hidup minimalis.",
   icons: { icon: "/assets/brand/loka-icon.svg" },
