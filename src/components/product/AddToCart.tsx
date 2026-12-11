@@ -110,7 +110,7 @@ export function AddToCart({
           type="button"
           disabled={busy || soldOutAll}
           onClick={() => submit(false)}
-          className="inline-flex h-11 flex-1 items-center justify-center rounded-control border border-accent px-5 text-sm font-semibold text-accent hover:bg-muted focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+          className="inline-flex h-11 shrink-0 sm:flex-1 items-center justify-center rounded-control border border-accent px-5 text-sm font-semibold text-accent hover:bg-muted focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
         >
           Tambah ke Keranjang
         </button>
@@ -118,7 +118,7 @@ export function AddToCart({
           type="button"
           disabled={busy || soldOutAll}
           onClick={() => submit(true)}
-          className="inline-flex h-11 flex-1 items-center justify-center rounded-control bg-accent px-5 text-sm font-semibold text-white hover:bg-accent-hover focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+          className="inline-flex h-11 shrink-0 sm:flex-1 items-center justify-center rounded-control bg-accent px-5 text-sm font-semibold text-white hover:bg-accent-hover focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
         >
           Beli Sekarang
         </button>

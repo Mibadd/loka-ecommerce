@@ -123,7 +123,7 @@ export function PaymentClient({ initial, showSandboxHelper }: { initial: Payment
             </p>
           )}
           <div className="flex flex-col gap-2 sm:flex-row">
-            <Button variant="outline" disabled={checking} onClick={check} className="h-10 flex-1 rounded-control">
+            <Button variant="outline" disabled={checking} onClick={check} className="h-10 shrink-0 sm:flex-1 rounded-control">
               {checking ? "Mengecek..." : "Cek Status Pembayaran"}
             </Button>
             {view.mode === "sandbox" && (
@@ -131,7 +131,7 @@ export function PaymentClient({ initial, showSandboxHelper }: { initial: Payment
                 href="https://simulator.sandbox.midtrans.com/"
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex h-10 flex-1 items-center justify-center rounded-control border border-border text-sm font-medium hover:bg-muted focus-visible:ring-2 focus-visible:ring-accent"
+                className="inline-flex h-10 shrink-0 sm:flex-1 items-center justify-center rounded-control border border-border text-sm font-medium hover:bg-muted focus-visible:ring-2 focus-visible:ring-accent"
               >
                 Buka Midtrans Simulator
               </a>
@@ -144,13 +144,13 @@ export function PaymentClient({ initial, showSandboxHelper }: { initial: Payment
         <div className="flex flex-col gap-2 sm:flex-row">
           <Link
             href="/orders?tab=processing"
-            className="inline-flex h-11 flex-1 items-center justify-center rounded-control bg-accent text-sm font-semibold text-white hover:bg-accent-hover focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2"
+            className="inline-flex h-11 shrink-0 sm:flex-1 items-center justify-center rounded-control bg-accent text-sm font-semibold text-white hover:bg-accent-hover focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2"
           >
             Lihat Pesanan Saya
           </Link>
           <Link
             href="/"
-            className="inline-flex h-11 flex-1 items-center justify-center rounded-control border border-border text-sm font-medium hover:bg-muted"
+            className="inline-flex h-11 shrink-0 sm:flex-1 items-center justify-center rounded-control border border-border text-sm font-medium hover:bg-muted"
           >
             Lanjut Belanja
           </Link>
@@ -160,13 +160,13 @@ export function PaymentClient({ initial, showSandboxHelper }: { initial: Payment
         <div className="flex flex-col gap-2 sm:flex-row">
           <Link
             href="/orders?tab=cancelled"
-            className="inline-flex h-11 flex-1 items-center justify-center rounded-control border border-border text-sm font-medium hover:bg-muted"
+            className="inline-flex h-11 shrink-0 sm:flex-1 items-center justify-center rounded-control border border-border text-sm font-medium hover:bg-muted"
           >
             Lihat Pesanan
           </Link>
           <Link
             href="/"
-            className="inline-flex h-11 flex-1 items-center justify-center rounded-control bg-accent text-sm font-semibold text-white hover:bg-accent-hover"
+            className="inline-flex h-11 shrink-0 sm:flex-1 items-center justify-center rounded-control bg-accent text-sm font-semibold text-white hover:bg-accent-hover"
           >
             Belanja Lagi
           </Link>

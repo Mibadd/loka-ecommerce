@@ -17,7 +17,7 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
   return (
     <div className="flex flex-col gap-6">
       <h1 className="text-2xl font-bold">Pesanan Saya</h1>
-      <nav aria-label="Status pesanan" className="-mx-4 overflow-x-auto px-4 md:mx-0 md:px-0">
+      <nav aria-label="Status pesanan" className="-mx-4 overflow-x-auto px-4 [scrollbar-width:none] md:mx-0 md:px-0 [&::-webkit-scrollbar]:hidden">
         <ul className="flex gap-1 border-b border-border">
           {ORDER_TABS.map((t) => (
             <li key={t.value}>

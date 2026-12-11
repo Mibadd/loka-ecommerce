@@ -34,7 +34,7 @@ export function SandboxHelper({ paymentId, onDone }: { paymentId: string; onDone
         <Button
           disabled={busy !== null}
           onClick={() => simulate("settlement")}
-          className="h-10 flex-1 rounded-control bg-success text-white hover:bg-success/90"
+          className="h-10 shrink-0 sm:flex-1 rounded-control bg-success text-white hover:bg-success/90"
         >
           Simulasikan Bayar Sukses
         </Button>
@@ -42,7 +42,7 @@ export function SandboxHelper({ paymentId, onDone }: { paymentId: string; onDone
           variant="outline"
           disabled={busy !== null}
           onClick={() => simulate("expire")}
-          className="h-10 flex-1 rounded-control"
+          className="h-10 shrink-0 sm:flex-1 rounded-control"
         >
           Simulasikan Expired
         </Button>

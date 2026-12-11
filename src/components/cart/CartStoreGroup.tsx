@@ -39,7 +39,7 @@ function CartLineRow({ line, userId, onNavigate }: { line: CartLine; userId: str
           {line.productName}
         </Link>
         {line.variantLabel && <p className="text-xs text-ink-2">{line.variantLabel}</p>}
-        <div className={`flex items-baseline gap-2 ${unavailable ? "opacity-60" : ""}`}>
+        <div className={`flex flex-wrap items-baseline gap-x-2 ${unavailable ? "opacity-60" : ""}`}>
           <span className="font-mono text-sm font-medium tabular-nums">{formatRupiah(line.unitPrice)}</span>
           {line.compareAtPrice && line.compareAtPrice > line.unitPrice && (
             <span className="font-mono text-xs tabular-nums text-ink-2 line-through">{formatRupiah(line.compareAtPrice)}</span>
@@ -89,11 +89,13 @@ export function CartStoreGroup({ group, userId, onNavigate }: { group: CartGroup
           disabled={available.length === 0}
           onCheckedChange={(checked) => toggleStore.mutate({ storeId: group.store.id, isSelected: checked })}
         />
-        <Link href={`/toko/${group.store.slug}`} onClick={onNavigate} className="truncate text-sm font-semibold hover:underline">
-          {group.store.name}
-        </Link>
+        <div className="flex min-w-0 flex-1 flex-col">
+          <Link href={`/toko/${group.store.slug}`} onClick={onNavigate} className="truncate text-sm font-semibold hover:underline">
+            {group.store.name}
+          </Link>
+          <span className="truncate text-xs text-ink-2">{group.store.city}</span>
+        </div>
         <TierBadge tier={group.store.tier as StoreTier} />
-        <span className="ml-auto shrink-0 text-xs text-ink-2">{group.store.city}</span>
       </header>
       <ul className="divide-y divide-border">
         {group.items.map((l) => (

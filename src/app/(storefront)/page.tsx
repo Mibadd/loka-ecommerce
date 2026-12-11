@@ -29,7 +29,7 @@ export default async function HomePage() {
         </div>
       </section>
 
-      <nav aria-label="Kategori" className="-mx-4 overflow-x-auto px-4 md:mx-0 md:px-0">
+      <nav aria-label="Kategori" className="-mx-4 overflow-x-auto px-4 [scrollbar-width:none] md:mx-0 md:px-0 [&::-webkit-scrollbar]:hidden">
         <ul className="flex gap-2 md:flex-wrap">
           {categories.map((c) => (
             <li key={c.slug}>
