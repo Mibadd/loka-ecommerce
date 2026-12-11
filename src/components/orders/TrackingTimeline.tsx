@@ -22,7 +22,7 @@ export function TrackingTimeline({
       ) : (
         <ol className="relative mt-4 flex flex-col gap-4 border-l border-border pl-5">
           {events.map((e, idx) => (
-            <li key={`${e.at}-${e.status}`} className="relative text-sm">
+            <li key={`${idx}-${e.at}-${e.status}`} className="relative text-sm">
               <span
                 aria-hidden
                 className={`absolute -left-[1.6rem] top-1 size-2.5 rounded-full ${idx === 0 ? "bg-accent" : "bg-border"}`}

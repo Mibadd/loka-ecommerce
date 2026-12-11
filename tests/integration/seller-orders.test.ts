@@ -6,6 +6,9 @@ import { createCheckout } from "@/lib/checkout";
 import { transitionPayment } from "@/lib/payments";
 import { acceptOrder, rejectOrder, shipOrder, SELLER_RESPONSE_MS } from "@/lib/fulfillment";
 import { sellerNet } from "@/lib/wallet";
+import { getOrderForUser } from "@/lib/orders";
+import { isDemoMode } from "@/lib/demo";
+import { AUTO_COMPLETE_MS, confirmReceived } from "@/lib/fulfillment";
 import { getSellerOrder, listSellerOrders, parseSellerOrderTab } from "@/lib/seller-orders";
 
 process.env.MIDTRANS_MODE = "mock";
@@ -128,5 +131,61 @@ describe("seller orders", () => {
     expect(d.canShip).toBe(false);
     expect(d.tracking?.trackingNumber).toBe("JNE12345678");
     expect(d.tracking?.events.length).toBeGreaterThan(0);
+  });
+  describe("buyer order detail", () => {
+    it("has no tracking before shipping and cannot be confirmed while PAID", async () => {
+      const a = await paidOrder();
+      const d = await getOrderForUser(buyerId, a.id, new Date(T.getTime() + HOUR));
+      expect(d.status).toBe("PAID");
+      expect(d.tracking).toBeNull();
+      expect(d.canConfirm).toBe(false);
+      expect(d.autoCompleteAt).toBeNull();
+    });
+
+    it("hides tracking events in the future and allows confirming when SHIPPED", async () => {
+      const a = await paidOrder();
+      const now = new Date(T.getTime() + HOUR);
+      await acceptOrder(lkeId, a.id, now);
+      await shipOrder(lkeId, a.id, { simulatePickup: true }, now);
+      const shipment = await prisma.shipment.findUniqueOrThrow({ where: { orderId: a.id } });
+      const all = shipment.trackingHistory as unknown as { at: string }[];
+      expect(all).toHaveLength(4);
+      const between = new Date((Date.parse(all[1].at) + Date.parse(all[2].at)) / 2);
+      const d = await getOrderForUser(buyerId, a.id, between);
+      expect(d.status).toBe("SHIPPED");
+      expect(d.tracking?.events).toHaveLength(2);
+      expect(d.tracking?.events[0].at).toBe(all[1].at); // newest first
+      expect(d.tracking?.trackingNumber).toBe(shipment.trackingNumber);
+      expect(d.canConfirm).toBe(true);
+      expect(d.autoCompleteAt).toBeNull();
+    });
+
+    it("sets autoCompleteAt only when DELIVERED, and the seller shipped tab includes it", async () => {
+      const a = await paidOrder();
+      const now = new Date(T.getTime() + HOUR);
+      await acceptOrder(lkeId, a.id, now);
+      await shipOrder(lkeId, a.id, { simulatePickup: true }, now);
+      const planned = (await prisma.shipment.findUniqueOrThrow({ where: { orderId: a.id } })).plannedDeliveryAt!;
+      const after = new Date(planned.getTime() + HOUR);
+      const d = await getOrderForUser(buyerId, a.id, after);
+      expect(d.status).toBe("DELIVERED");
+      expect(d.canConfirm).toBe(true);
+      expect(d.autoCompleteAt).toBe(new Date(planned.getTime() + AUTO_COMPLETE_MS).toISOString());
+      expect(d.tracking?.events).toHaveLength(4);
+      expect(ids(await listSellerOrders(lkeId, "shipped", after))).toEqual([a.id]);
+    });
+
+    it("cannot be confirmed once COMPLETED, and demo reflects isDemoMode", async () => {
+      const a = await paidOrder();
+      const now = new Date(T.getTime() + HOUR);
+      await acceptOrder(lkeId, a.id, now);
+      await shipOrder(lkeId, a.id, { simulatePickup: true }, now);
+      await confirmReceived(buyerId, a.id, now);
+      const d = await getOrderForUser(buyerId, a.id, now);
+      expect(d.status).toBe("COMPLETED");
+      expect(d.canConfirm).toBe(false);
+      expect(d.autoCompleteAt).toBeNull();
+      expect(d.demo).toBe(isDemoMode());
+    });
   });
 });

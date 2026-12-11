@@ -132,7 +132,7 @@ export default async function SellerOrderDetailPage({ params }: { params: Promis
         <h2 className="mb-3 text-sm font-semibold">Riwayat Status</h2>
         <ol className="relative flex flex-col gap-4 border-l border-border pl-5">
           {history.map((h, idx) => (
-            <li key={`${h.at}-${h.status}`} className="relative text-sm">
+            <li key={`${idx}-${h.at}-${h.status}`} className="relative text-sm">
               <span aria-hidden className={`absolute -left-[1.6rem] top-1 size-2.5 rounded-full ${idx === 0 ? "bg-accent" : "bg-border"}`} />
               <p className={idx === 0 ? "font-semibold" : "text-ink-2"}>{statusLabel(h.status)}</p>
               {h.note && <p className="text-xs text-ink-2">{h.note}</p>}

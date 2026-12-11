@@ -14,15 +14,6 @@ import { formatWib } from "@/lib/datetime";
 
 export const metadata: Metadata = { title: "Detail Pesanan — LOKA" };
 
-const fmt = new Intl.DateTimeFormat("id-ID", {
-  timeZone: "Asia/Jakarta",
-  day: "numeric",
-  month: "short",
-  year: "numeric",
-  hour: "2-digit",
-  minute: "2-digit",
-});
-
 function Row({ label, value, negative }: { label: string; value: number; negative?: boolean }) {
   if (negative && value === 0) return null;
   return (
@@ -59,7 +50,7 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
         <div>
           <h1 className="text-xl font-bold">Detail Pesanan</h1>
           <p className="font-mono text-sm text-ink-2">{o.invoiceNumber}</p>
-          <p className="text-xs text-ink-2">{fmt.format(o.createdAt)} WIB</p>
+          <p className="text-xs text-ink-2">{formatWib(o.createdAt)}</p>
         </div>
         <StatusBadge status={o.status} />
       </header>
@@ -149,13 +140,13 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
         <h2 className="mb-3 text-sm font-semibold">Riwayat Status</h2>
         <ol className="relative flex flex-col gap-4 border-l border-border pl-5">
           {history.map((h, idx) => (
-            <li key={`${h.at}-${h.status}`} className="relative text-sm">
+            <li key={`${idx}-${h.at}-${h.status}`} className="relative text-sm">
               <span
                 aria-hidden
                 className={`absolute -left-[1.6rem] top-1 size-2.5 rounded-full ${idx === 0 ? "bg-accent" : "bg-border"}`}
               />
               <p className={idx === 0 ? "font-semibold" : "text-ink-2"}>{statusLabel(h.status)}</p>
-              <p className="text-xs text-ink-2">{fmt.format(new Date(h.at))} WIB</p>
+              <p className="text-xs text-ink-2">{formatWib(h.at)}</p>
             </li>
           ))}
         </ol>
