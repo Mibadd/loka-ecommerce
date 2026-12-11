@@ -76,7 +76,6 @@ export function CheckoutClient({
 
   async function requote(next: FormState) {
     const id = ++seq.current;
-    setForm(next);
     setLoading(true);
     try {
       let state = next;
