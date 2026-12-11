@@ -15,3 +15,6 @@ next-env.d.ts
 *.pem
 npm-debug.log*
 .vercel
+
+# local image uploads
+public/uploads/

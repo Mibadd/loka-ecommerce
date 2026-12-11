@@ -1,6 +1,9 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  images: {
+    remotePatterns: [{ protocol: "https", hostname: "*.public.blob.vercel-storage.com" }],
+  },
   webpack: (config, { dev }) => {
     if (dev) {
       // Browser-automation output (Playwright MCP) is written into the project
@@ -13,7 +16,7 @@ const nextConfig: NextConfig = {
           : ["**/node_modules/**", "**/.git/**", "**/.next/**"];
       config.watchOptions = {
         ...config.watchOptions,
-        ignored: [...base, "**/.playwright-mcp/**", "**/coverage/**"],
+        ignored: [...base, "**/.playwright-mcp/**", "**/coverage/**", "**/public/uploads/**"],
       };
     }
     return config;
