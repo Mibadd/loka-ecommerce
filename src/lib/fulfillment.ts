@@ -138,10 +138,28 @@ async function completeOrder(
   await releaseEscrow(tx, o.id, now);
 }
 
+/**
+ * Manual actions first apply any due time rule (under the lock), then re-check the state.
+ * `act` returns false when the state does not allow the action; INVALID_STATE is thrown only
+ * after the transaction commits, so an auto-transition applied on the way persists.
+ */
+async function manualAction(
+  orderId: string,
+  owner: Prisma.OrderWhereInput,
+  now: Date,
+  act: (tx: Tx, o: FullOrder) => Promise<boolean>,
+): Promise<void> {
+  const ok = await prisma.$transaction(async (tx) => {
+    await lockOwned(tx, orderId, owner);
+    await advanceLocked(tx, orderId, now);
+    return act(tx, await loadFull(tx, orderId));
+  }, TX_OPTIONS);
+  if (!ok) throw invalidState();
+}
+
 export async function acceptOrder(storeId: string, orderId: string, now: Date = new Date()): Promise<void> {
-  await prisma.$transaction(async (tx) => {
-    const o = await lockOwned(tx, orderId, { storeId });
-    if (o.status !== "PAID") throw invalidState();
+  await manualAction(orderId, { storeId }, now, async (tx, o) => {
+    if (o.status !== "PAID") return false;
     await tx.order.update({
       where: { id: o.id },
       data: {
@@ -150,7 +168,8 @@ export async function acceptOrder(storeId: string, orderId: string, now: Date = 
         statusHistory: [...historyOf(o), entry("PROCESSING", now, "Pesanan diterima penjual")] as unknown as Prisma.InputJsonValue,
       },
     });
-  }, TX_OPTIONS);
+    return true;
+  });
 }
 
 export async function rejectOrder(
@@ -161,11 +180,11 @@ export async function rejectOrder(
 ): Promise<void> {
   const { reason, note } = rejectInputSchema.parse(input);
   const text = note ? `${REJECT_REASON_LABELS[reason]}: ${note}` : REJECT_REASON_LABELS[reason];
-  await prisma.$transaction(async (tx) => {
-    const o = await lockOwned(tx, orderId, { storeId });
-    if (o.status !== "PAID") throw invalidState();
+  await manualAction(orderId, { storeId }, now, async (tx, o) => {
+    if (o.status !== "PAID") return false;
     await cancelPaidOrder(tx, o, "SELLER", text, now);
-  }, TX_OPTIONS);
+    return true;
+  });
 }
 
 export async function shipOrder(
@@ -175,9 +194,8 @@ export async function shipOrder(
   now: Date = new Date(),
 ): Promise<void> {
   const parsed = shipInputSchema.parse(input);
-  await prisma.$transaction(async (tx) => {
-    const o = await lockOwned(tx, orderId, { storeId });
-    if (o.status !== "PROCESSING") throw invalidState();
+  await manualAction(orderId, { storeId }, now, async (tx, o) => {
+    if (o.status !== "PROCESSING") return false;
     const courierCode = o.courierCode as CourierCode;
     const addr = o.shippingAddressSnapshot as { city: string; province: string };
     const zone = getZone({ city: o.store.city, province: o.store.province }, { city: addr.city, province: addr.province });
@@ -208,13 +226,14 @@ export async function shipOrder(
         statusHistory: [...historyOf(o), entry("SHIPPED", now, "Pesanan dikirim")] as unknown as Prisma.InputJsonValue,
       },
     });
-  }, TX_OPTIONS);
+    return true;
+  });
 }
 
 export async function confirmReceived(buyerId: string, orderId: string, now: Date = new Date()): Promise<void> {
-  await prisma.$transaction(async (tx) => {
-    const o = await lockOwned(tx, orderId, { buyerId });
-    if (o.status !== "SHIPPED" && o.status !== "DELIVERED") throw invalidState();
+  await manualAction(orderId, { buyerId }, now, async (tx, o) => {
+    if (o.status === "COMPLETED") return true; // already done (e.g. auto-completed): idempotent
+    if (o.status !== "SHIPPED" && o.status !== "DELIVERED") return false;
     const history = historyOf(o);
     if (o.status === "SHIPPED") {
       history.push(entry("DELIVERED", now, "Paket diterima"));
@@ -222,7 +241,8 @@ export async function confirmReceived(buyerId: string, orderId: string, now: Dat
     }
     history.push(entry("COMPLETED", now, "Pesanan dikonfirmasi pembeli"));
     await completeOrder(tx, o, "BUYER", now, history);
-  }, TX_OPTIONS);
+    return true;
+  });
 }
 
 /** Orders where a time rule is due at `now`. Mirrors rules (a), (b) and (c) of advanceLocked. */
@@ -320,7 +340,11 @@ export async function demoAdvance(
 ): Promise<{ orderId: string; status: OrderStatus }> {
   if (!isDemoMode()) throw new AppError("NOT_FOUND", "Tidak ditemukan", 404);
   return prisma.$transaction(async (tx) => {
-    const o = await lockOwned(tx, orderId, { OR: [{ buyerId: userId }, { store: { ownerId: userId } }] });
+    const first = await lockOwned(tx, orderId, { OR: [{ buyerId: userId }, { store: { ownerId: userId } }] });
+    // Due rules first: a step that finds the order already moved on reports the new state.
+    const settled = await advanceLocked(tx, first.id, now);
+    if (settled !== first.status) return { orderId: first.id, status: settled };
+    const o = first;
     if (step === "courier") {
       const events = Array.isArray(o.shipment?.trackingHistory) ? [...(o.shipment!.trackingHistory as unknown as TrackingEvent[])] : [];
       const idx = o.status === "SHIPPED" ? events.findIndex((e) => Date.parse(e.at) > now.getTime()) : -1;

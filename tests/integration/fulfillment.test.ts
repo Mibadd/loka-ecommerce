@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { ZodError } from "zod";
 vi.mock("@/lib/session", () => ({ requireUser: vi.fn() }));
 import { resetDb } from "../setup/db";
 import { prisma } from "@/lib/prisma";
@@ -109,16 +110,16 @@ describe("fulfillment", () => {
     const last = (r.statusHistory as { note: string }[]).at(-1)!;
     expect(last.note).toMatch(/^Dana Rp[\d.]+ dikembalikan ke pembeli \(simulasi\)$/);
     await expect(rejectOrder(lkeId, o.id, { reason: "OTHER" }, T)).rejects.toMatchObject({ code: "INVALID_STATE" });
-    await expect(
-      rejectOrder(lkeId, o.id, { reason: "OTHER", note: "x".repeat(201) }, T),
-    ).rejects.toBeTruthy();
+    await expect(rejectOrder(lkeId, o.id, { reason: "OTHER", note: "x".repeat(201) }, T)).rejects.toBeInstanceOf(ZodError);
+    await expect(rejectOrder(kduId, o.id, { reason: "OTHER" }, T)).rejects.toMatchObject({ code: "NOT_FOUND" });
   });
 
   it("ship with simulatePickup creates a shipment with 4 events", async () => {
     const o = await paidOrder();
     await expect(shipOrder(lkeId, o.id, { simulatePickup: true }, T)).rejects.toMatchObject({ code: "INVALID_STATE" });
     await acceptOrder(lkeId, o.id, T);
-    await expect(shipOrder(lkeId, o.id, { trackingNumber: "ab-1" }, T)).rejects.toBeTruthy();
+    await expect(shipOrder(lkeId, o.id, { trackingNumber: "ab-1" }, T)).rejects.toBeInstanceOf(ZodError);
+    await expect(shipOrder(kduId, o.id, { simulatePickup: true }, T)).rejects.toMatchObject({ code: "NOT_FOUND" });
     await shipOrder(lkeId, o.id, { simulatePickup: true }, T);
     const r = await reload(o.id);
     expect(r.status).toBe("SHIPPED");
@@ -190,7 +191,8 @@ describe("fulfillment", () => {
     expect(r.shipment?.deliveredAt?.getTime()).toBe(now.getTime());
     expect((await history(s.id)).slice(-2)).toEqual(["DELIVERED", "COMPLETED"]);
     expect(await prisma.walletTransaction.count({ where: { orderId: s.id, type: "ESCROW_RELEASE" } })).toBe(1);
-    await expect(confirmReceived(buyerId, s.id, now)).rejects.toMatchObject({ code: "INVALID_STATE" });
+    await expect(confirmReceived(buyerId, s.id, now)).resolves.toBeUndefined();
+    expect(await prisma.walletTransaction.count({ where: { orderId: s.id, type: "ESCROW_RELEASE" } })).toBe(1);
   });
 
   it("confirmReceived rejects wrong states", async () => {
@@ -210,24 +212,39 @@ describe("fulfillment", () => {
     expect(await stockOf(SKU)).toBe(before);
   });
 
-  it("accept racing auto-cancel: exactly one wins, stock restored at most once", async () => {
+  it("accept after the 48h deadline fails with INVALID_STATE and the auto-cancel persists", async () => {
+    const before = await stockOf(SKU);
+    const o = await paidOrder();
+    const late = new Date(T.getTime() + SELLER_RESPONSE_MS + 1);
+    await expect(acceptOrder(lkeId, o.id, late)).rejects.toMatchObject({ code: "INVALID_STATE", status: 409 });
+    const r = await reload(o.id);
+    expect(r.status).toBe("CANCELLED");
+    expect(r.cancelledBy).toBe("SYSTEM");
+    expect(await stockOf(SKU)).toBe(before);
+  });
+
+  it("accept racing auto-cancel past the deadline: always CANCELLED, stock restored once", async () => {
     const before = await stockOf(SKU);
     const o = await paidOrder();
     const late = new Date(T.getTime() + SELLER_RESPONSE_MS + 1);
     const r = await overlap<unknown>(o.id, () => [acceptOrder(lkeId, o.id, late), advanceOrder(o.id, late)]);
     const final = await reload(o.id);
-    expect(["PROCESSING", "CANCELLED"]).toContain(final.status);
-    if (final.status === "PROCESSING") {
-      expect(await stockOf(SKU)).toBe(before - 2);
-      expect(final.cancelledBy).toBeNull();
-    } else {
-      expect(await stockOf(SKU)).toBe(before);
-      expect(r.filter((x) => x.status === "rejected")).toHaveLength(1);
-      expect((r.find((x) => x.status === "rejected") as PromiseRejectedResult).reason).toMatchObject({ code: "INVALID_STATE" });
-    }
-    const h = await history(o.id);
-    expect(h.filter((x) => x === "CANCELLED").length).toBeLessThanOrEqual(1);
-    expect(h.includes("CANCELLED") && h.includes("PROCESSING")).toBe(false);
+    expect(final.status).toBe("CANCELLED");
+    expect(final.cancelledBy).toBe("SYSTEM");
+    expect(await stockOf(SKU)).toBe(before);
+    expect(r.filter((x) => x.status === "rejected")).toHaveLength(1);
+    expect((r.find((x) => x.status === "rejected") as PromiseRejectedResult).reason).toMatchObject({ code: "INVALID_STATE" });
+    expect((await history(o.id)).filter((x) => x === "CANCELLED")).toHaveLength(1);
+  });
+
+  it("confirmReceived past plannedDeliveryAt records deliveredAt = plannedDeliveryAt", async () => {
+    const s = await shipped();
+    const planned = s.shipment!.plannedDeliveryAt!;
+    await confirmReceived(buyerId, s.id, new Date(planned.getTime() + HOUR));
+    const r = await reload(s.id);
+    expect(r.status).toBe("COMPLETED");
+    expect(r.shipment?.deliveredAt?.getTime()).toBe(planned.getTime());
+    expect((await history(s.id)).slice(-2)).toEqual(["DELIVERED", "COMPLETED"]);
   });
 
   it("reject racing auto-cancel restores stock exactly once", async () => {
@@ -248,7 +265,7 @@ describe("fulfillment", () => {
     const sold = product.soldCount;
     const r = await overlap<unknown>(s.id, () => [confirmReceived(buyerId, s.id, due), advanceOrder(s.id, due)]);
     expect((await reload(s.id)).status).toBe("COMPLETED");
-    expect(r.filter((x) => x.status === "fulfilled").length).toBeGreaterThanOrEqual(1);
+    expect(r.every((x) => x.status === "fulfilled")).toBe(true);
     expect(await prisma.walletTransaction.count({ where: { orderId: s.id, type: "ESCROW_RELEASE" } })).toBe(1);
     expect((await prisma.product.findUniqueOrThrow({ where: { id: product.id } })).soldCount).toBe(sold + 2);
   });
@@ -293,6 +310,13 @@ describe("fulfillment", () => {
     await demoAdvance(buyerId, s.id, "skip48h", now);
     expect((await reload(s.id)).status).toBe("COMPLETED");
     await expect(demoAdvance(buyerId, s.id, "courier", now)).rejects.toMatchObject({ code: "INVALID_STATE" });
+  });
+
+  it("demoAdvance courier with every event already past advances the order", async () => {
+    const s = await shipped();
+    const past = new Date(s.shipment!.plannedDeliveryAt!.getTime() + 1);
+    const r = await demoAdvance(buyerId, s.id, "courier", past);
+    expect(r.status).toBe("DELIVERED");
   });
 
   it("demoAdvance skip48h on PAID auto-cancels; store owner is allowed", async () => {
