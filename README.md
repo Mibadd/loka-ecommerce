@@ -74,7 +74,7 @@ Password semua akun: `loka12345`
 
 Akun penjual masuk ke Seller Center (lihat bagian di bawah). Panel admin belum tersedia dan dikerjakan di Fase 3; akun admin untuk sementara hanya bisa login sebagai pengguna biasa.
 
-`npm run db:seed` juga membuat data demo: per toko ada 2 pesanan selesai, 1 pesanan dikirim, dan 1 pesanan dibayar atas nama `buyer@loka.id`, lengkap dengan saldo dan riwayat dana, sehingga dasbor dan keuangan penjual tidak kosong. Pesanan demo ditandai catatan pembeli "Pesanan demo LOKA"; jika sudah ada, seed melewatinya. Data ini dibuat lewat service yang sama dengan alur sungguhan dan hanya berjalan di mode pembayaran `mock`.
+`npm run db:seed` juga membuat data demo: per toko ada 2 pesanan selesai, 1 pesanan dikirim, dan 1 pesanan dibayar atas nama `buyer@loka.id`, lengkap dengan saldo dan riwayat dana, sehingga dasbor dan keuangan penjual tidak kosong. Pesanan demo ditandai catatan pembeli "Pesanan demo LOKA"; toko yang sudah punya pesanan demo dilewati. Data ini dibuat lewat service yang sama dengan alur sungguhan, tetapi pembayarannya disimulasikan (mode `mock` dipakai secara internal oleh seed). Untuk peluncuran sungguhan, jalankan seed dengan `SEED_DEMO_DATA=false` agar tidak ada pesanan demo yang masuk ke database.
 
 ## Seller Center
 

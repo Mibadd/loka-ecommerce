@@ -62,4 +62,31 @@ describe("seedDemoData", () => {
     expect(await seedDemoData(prisma, NOW)).toEqual({ created: false });
     expect(await prisma.order.count()).toBe(n);
   });
+
+  it("is idempotent per store and completes stores that were left unseeded", async () => {
+    expect(await seedDemoData(prisma, NOW, { storeCodes: ["LKE"] })).toEqual({ created: true });
+    const stores = await prisma.store.findMany();
+    const countFor = (storeId: string) => prisma.order.count({ where: { storeId, buyerNote: "Pesanan demo LOKA" } });
+    const lke = stores.find((s) => s.code === "LKE")!;
+    const lkeBefore = await countFor(lke.id);
+    expect(lkeBefore).toBe(4);
+    for (const s of stores.filter((x) => x.code !== "LKE")) expect(await countFor(s.id)).toBe(0);
+
+    expect(await seedDemoData(prisma, NOW)).toEqual({ created: true });
+    expect(await countFor(lke.id)).toBe(lkeBefore);
+    for (const s of stores.filter((x) => x.code !== "LKE")) expect(await countFor(s.id)).toBe(4);
+    expect(await seedDemoData(prisma, NOW)).toEqual({ created: false });
+  });
+
+  it("restores the buyer's cart exactly and leaves no demo lines", async () => {
+    const buyer = await prisma.user.findUniqueOrThrow({ where: { email: "buyer@loka.id" } });
+    const variant = await prisma.productVariant.findFirstOrThrow({ orderBy: { sku: "desc" } });
+    const cart = await prisma.cart.upsert({ where: { userId: buyer.id }, create: { userId: buyer.id }, update: {} });
+    await prisma.cartItem.create({ data: { cartId: cart.id, variantId: variant.id, quantity: 2, isSelected: false } });
+
+    await seedDemoData(prisma, NOW);
+    const items = await prisma.cartItem.findMany({ where: { cartId: cart.id } });
+    expect(items).toHaveLength(1);
+    expect(items[0]).toMatchObject({ variantId: variant.id, quantity: 2, isSelected: false });
+  });
 });

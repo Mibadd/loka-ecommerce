@@ -7,8 +7,14 @@ const prisma = new PrismaClient();
 
 seedDatabase(prisma)
   .then(() => console.log("Seed selesai."))
-  .then(() => seedDemoData(prisma))
-  .then(({ created }) => console.log(created ? "Data demo dibuat." : "Data demo sudah ada, dilewati."))
+  .then(async () => {
+    if (process.env.SEED_DEMO_DATA === "false") {
+      console.log("Data demo dilewati (SEED_DEMO_DATA=false).");
+      return;
+    }
+    const { created } = await seedDemoData(prisma);
+    console.log(created ? "Data demo dibuat." : "Data demo sudah ada, dilewati.");
+  })
   .catch((err) => {
     console.error(err);
     process.exitCode = 1;
