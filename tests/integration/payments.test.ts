@@ -149,14 +149,14 @@ describe("payments", () => {
     expect(logs[0]).toMatchObject({ signatureValid: false, httpStatus: 403, midtransOrderId: co.midtransOrderId });
   });
 
-  it("forged oversized payload: 403, stored payload truncated to 8 KB", async () => {
+  it("forged oversized payload: 403, stored payload truncated to 1 KB", async () => {
     const co = await checkout();
     const n = { ...notify(co, "settlement"), signature_key: "x", junk: "A".repeat(50 * 1024) };
     expect(await applyPaymentNotification(n)).toEqual({ httpStatus: 403, result: "invalid_signature" });
     const [log] = await prisma.webhookLog.findMany();
     const stored = log.payloadJson as { truncated: boolean; preview: string };
     expect(stored.truncated).toBe(true);
-    expect(stored.preview.length).toBe(8 * 1024);
+    expect(stored.preview.length).toBe(1024);
     expect((await loadPayment(co.paymentId)).status).toBe("PENDING");
   });
 
@@ -330,6 +330,43 @@ describe("payments", () => {
     await expectAppError(getPaymentForUser(buyerId, "00000000-0000-4000-8000-000000000000"), "NOT_FOUND");
   });
 
+  it("getPaymentForUser expires an overdue PENDING payment on read (same 15-minute grace), once", async () => {
+    const before = await stockOf("LOKA-TEE-001-OW-M");
+    const beforeTote = await stockOf("LOKA-BAG-008-EC-OS");
+    const co = await checkout({ voucher: true });
+    expect(await usedCount("LOKABARU")).toBe(1);
+
+    // Within the grace window: still PENDING, nothing released.
+    await prisma.payment.update({ where: { id: co.paymentId }, data: { expiredAt: new Date(Date.now() - 5 * 60_000) } });
+    expect((await getPaymentForUser(buyerId, co.paymentId)).status).toBe("PENDING");
+    expect(await stockOf("LOKA-TEE-001-OW-M")).toBe(before - 2);
+
+    // Past the grace window: the owner's read expires it.
+    await prisma.payment.update({ where: { id: co.paymentId }, data: { expiredAt: new Date(Date.now() - 16 * 60_000) } });
+    const view = await getPaymentForUser(buyerId, co.paymentId);
+    expect(view.status).toBe("EXPIRED");
+    expect(view.orders.every((o) => o.status === "EXPIRED")).toBe(true);
+    expect(await stockOf("LOKA-TEE-001-OW-M")).toBe(before);
+    expect(await stockOf("LOKA-BAG-008-EC-OS")).toBe(beforeTote);
+    expect(await usedCount("LOKABARU")).toBe(0);
+
+    // Reading again (or in parallel) never restores twice.
+    const again = await Promise.all([getPaymentForUser(buyerId, co.paymentId), getPaymentForUser(buyerId, co.paymentId)]);
+    expect(again.map((v) => v.status)).toEqual(["EXPIRED", "EXPIRED"]);
+    expect(await stockOf("LOKA-TEE-001-OW-M")).toBe(before);
+    expect(await stockOf("LOKA-BAG-008-EC-OS")).toBe(beforeTote);
+    expect(await expireOverduePayments()).toBe(0);
+    const history = (await loadPayment(co.paymentId)).orders[0].statusHistory as { status: string }[];
+    expect(history.filter((h) => h.status === "EXPIRED")).toHaveLength(1);
+
+    // Someone else's read does not touch it either way.
+    const other = await checkout();
+    await prisma.payment.update({ where: { id: other.paymentId }, data: { expiredAt: new Date(Date.now() - 16 * 60_000) } });
+    const stranger = await prisma.user.create({ data: { email: "stranger@loka.id", fullName: "Orang Lain", role: "BUYER" } });
+    await expectAppError(getPaymentForUser(stranger.id, other.paymentId), "NOT_FOUND");
+    expect((await loadPayment(other.paymentId)).status).toBe("PENDING");
+  });
+
   it("simulatePayment: owner only, settles or expires through the signed webhook path", async () => {
     const co = await checkout();
     const other = await prisma.user.create({ data: { email: "other@loka.id", fullName: "Orang Lain", role: "BUYER" } });
@@ -473,6 +510,7 @@ describe("payments", () => {
       expect(invalid[0].payloadJson).toBe("not json");
       expect(invalid[1].payloadJson).toEqual([1, 2]);
       expect(invalid[2].payloadJson).toMatchObject({ truncated: true });
+      expect((invalid[2].payloadJson as { preview: string }).preview.length).toBe(1024);
       expect(await prisma.webhookLog.count()).toBe(5);
     });
 

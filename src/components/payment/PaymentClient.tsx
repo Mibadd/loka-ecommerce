@@ -81,7 +81,7 @@ export function PaymentClient({ initial, showSandboxHelper }: { initial: Payment
         <p className="font-mono text-2xl font-semibold tabular-nums">{formatRupiah(view.grossAmount)}</p>
         {pending && (
           <p className="text-sm text-ink-2">
-            Selesaikan pembayaran dalam <Countdown to={view.expiredAt} className="font-semibold text-ink" />
+            <Countdown to={view.expiredAt} prefix="Selesaikan pembayaran dalam " className="font-semibold text-ink" />
           </p>
         )}
         {paid && <p className="text-sm text-ink-2">Terima kasih! Penjual akan segera memproses pesananmu.</p>}

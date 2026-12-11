@@ -94,6 +94,34 @@ export async function transitionPayment(
   return true;
 }
 
+/** Webhooks may still be in flight right after expired_at; give Midtrans this long first. */
+export const EXPIRY_GRACE_MS = 15 * 60 * 1000;
+
+/**
+ * Expire one payment if it is still PENDING and its expired_at is more than 15 minutes
+ * before `now`: payment and orders become EXPIRED and stock / voucher usage are released.
+ * Checked under the payment row lock, so the cron, a buyer's read and a webhook never
+ * release twice. Returns whether it expired the payment.
+ */
+export async function expirePaymentIfOverdue(paymentId: string, now: Date = new Date()): Promise<boolean> {
+  return prisma.$transaction(
+    async (tx) => {
+      const [row] = await tx.$queryRaw<{ status: string; expiredAt: Date }[]>`
+        SELECT status::text AS status, expired_at AS "expiredAt" FROM payments WHERE id = ${paymentId}::uuid FOR UPDATE`;
+      if (row?.status !== "PENDING" || row.expiredAt.getTime() >= now.getTime() - EXPIRY_GRACE_MS) return false;
+      return transitionPayment(
+        tx,
+        paymentId,
+        { payment: "EXPIRED", order: "EXPIRED" },
+        "Batas waktu pembayaran habis",
+        undefined,
+        now,
+      );
+    },
+    { timeout: 15000 },
+  );
+}
+
 export type NotificationResult = {
   httpStatus: 200 | 400 | 403 | 404 | 503;
   result:
@@ -118,7 +146,7 @@ const NOTES: Record<PaymentStatus, string> = {
 };
 
 const FAILURE_FINAL: PaymentStatus[] = ["DENIED", "CANCELLED", "EXPIRED"];
-const MAX_LOGGED_PAYLOAD = 8 * 1024;
+const MAX_LOGGED_PAYLOAD = 1024;
 
 const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
 
@@ -134,7 +162,7 @@ function sanitizeJson(v: unknown): unknown {
   return v;
 }
 
-/** Untrusted payloads are stored only up to 8 KB: larger ones become `{ truncated, preview }`. */
+/** Untrusted payloads are stored only up to 1 KB: larger ones become `{ truncated, preview }`. */
 function boundedPayload(v: unknown): Prisma.InputJsonValue {
   try {
     const clean = sanitizeJson(v ?? null);
@@ -267,14 +295,29 @@ export type PaymentView = {
 
 const notFound = () => new AppError("NOT_FOUND", "Pembayaran tidak ditemukan", 404);
 
-/** The buyer's own payment, or NOT_FOUND (also for malformed ids and other buyers' payments). */
-export async function getPaymentForUser(userId: string, paymentId: string): Promise<PaymentView> {
-  if (!z.uuid().safeParse(paymentId).success) throw notFound();
-  const p = await prisma.payment.findFirst({
+const loadOwnPayment = (userId: string, paymentId: string) =>
+  prisma.payment.findFirst({
     where: { id: paymentId, buyerId: userId },
     include: { orders: { orderBy: { invoiceNumber: "asc" }, include: { store: { select: { name: true } } } } },
   });
+
+/**
+ * The buyer's own payment, or NOT_FOUND (also for malformed ids and other buyers' payments).
+ * A PENDING payment already past the cron's grace window is expired here first, so the
+ * buyer never sees a dead payment as payable while waiting for the next cron run.
+ */
+export async function getPaymentForUser(userId: string, paymentId: string, now: Date = new Date()): Promise<PaymentView> {
+  if (!z.uuid().safeParse(paymentId).success) throw notFound();
+  let p = await loadOwnPayment(userId, paymentId);
   if (!p) throw notFound();
+  if (p.status === "PENDING" && p.expiredAt.getTime() < now.getTime() - EXPIRY_GRACE_MS) {
+    try {
+      if (await expirePaymentIfOverdue(p.id, now)) p = (await loadOwnPayment(userId, paymentId)) ?? p;
+    } catch (e) {
+      // The cron will retry; show what we have.
+      console.error(`[payments] expire-on-read failed for ${p.id}`, e);
+    }
+  }
   return {
     id: p.id,
     midtransOrderId: p.midtransOrderId,

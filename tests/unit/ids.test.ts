@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { invoiceNumber, jakartaDateStamp, paymentOrderId } from "@/lib/ids";
+import { invoiceNumber, jakartaDateStamp, paymentOrderId, randomSuffix } from "@/lib/ids";
 
 describe("jakartaDateStamp", () => {
   it("uses the Asia/Jakarta calendar day (UTC+7)", () => {
@@ -16,13 +16,19 @@ describe("jakartaDateStamp", () => {
 
 describe("paymentOrderId", () => {
   const d = new Date("2026-12-11T03:00:00Z");
-  it("formats PAY-YYYYMMDD-NNNN", () => {
-    expect(paymentOrderId(1, d)).toBe("PAY-20261211-0001");
-    expect(paymentOrderId(42, d)).toBe("PAY-20261211-0042");
-    expect(paymentOrderId(9999, d)).toBe("PAY-20261211-9999");
+  it("formats PAY-YYYYMMDD-NNNN-XXXX with the given suffix", () => {
+    expect(paymentOrderId(1, d, "A1B2")).toBe("PAY-20261211-0001-A1B2");
+    expect(paymentOrderId(42, d, "FFFF")).toBe("PAY-20261211-0042-FFFF");
+    expect(paymentOrderId(9999, d, "0000")).toBe("PAY-20261211-9999-0000");
   });
   it("widens past 9999 instead of truncating", () => {
-    expect(paymentOrderId(12345, d)).toBe("PAY-20261211-12345");
+    expect(paymentOrderId(12345, d, "ABCD")).toBe("PAY-20261211-12345-ABCD");
+  });
+  it("adds 4 random uppercase hex chars by default, so environments sharing a sequence do not collide", () => {
+    const ids = Array.from({ length: 50 }, () => paymentOrderId(1, d));
+    for (const id of ids) expect(id).toMatch(/^PAY-20261211-0001-[0-9A-F]{4}$/);
+    expect(new Set(ids).size).toBeGreaterThan(1);
+    expect(randomSuffix()).toMatch(/^[0-9A-F]{4}$/);
   });
 });
 

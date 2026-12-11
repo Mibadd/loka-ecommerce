@@ -81,7 +81,7 @@ describe("checkout", () => {
 
     const before = Date.now();
     const res = await createCheckout(buyerId, input);
-    expect(res.midtransOrderId).toMatch(/^PAY-\d{8}-0001$/);
+    expect(res.midtransOrderId).toMatch(/^PAY-\d{8}-0001-[0-9A-F]{4}$/);
     expect(res.snapToken.startsWith("mock-")).toBe(true);
 
     const payment = await prisma.payment.findUniqueOrThrow({

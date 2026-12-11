@@ -29,7 +29,8 @@ export function mapMidtransStatus(
 
 export function canTransitionPayment(from: PaymentStatus, to: PaymentStatus): boolean {
   if (from === to) return false
-  if (from === 'PENDING') return true
+  // A refund needs money received first.
+  if (from === 'PENDING') return to !== 'REFUNDED'
   if (from === 'CHALLENGE') return ['SETTLEMENT', 'DENIED', 'CANCELLED', 'EXPIRED'].includes(to)
   if (from === 'SETTLEMENT') return to === 'REFUNDED'
   return false

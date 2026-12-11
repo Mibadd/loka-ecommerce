@@ -61,6 +61,17 @@ describe('status mapping', () => {
     expect(canTransitionPayment('SETTLEMENT', 'REFUNDED')).toBe(true)
     expect(canTransitionPayment('SETTLEMENT', 'EXPIRED')).toBe(false)
   })
+
+  it('allows REFUNDED only from SETTLEMENT', () => {
+    expect(canTransitionPayment('SETTLEMENT', 'REFUNDED')).toBe(true)
+    for (const from of ['PENDING', 'CHALLENGE', 'DENIED', 'CANCELLED', 'EXPIRED', 'REFUNDED'] as const) {
+      expect(canTransitionPayment(from, 'REFUNDED')).toBe(false)
+    }
+    // PENDING still moves to every other status.
+    for (const to of ['CHALLENGE', 'SETTLEMENT', 'DENIED', 'CANCELLED', 'EXPIRED'] as const) {
+      expect(canTransitionPayment('PENDING', to)).toBe(true)
+    }
+  })
 })
 
 describe('client', () => {
