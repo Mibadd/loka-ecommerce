@@ -22,7 +22,17 @@ export function buildVariantRows(
   existing: VariantRow[],
   defaults: { price: number; stock: number },
 ): VariantRow[] {
-  const byPair = new Map(existing.map((r) => [pairKey(r.color, r.size), r]));
+  // A row that has no value on an axis that now has options moves onto the first option of that axis,
+  // so adding the first colour/size keeps the single existing variant (id, stock, SKU, ...).
+  const carry = (v: string | null, list: string[]) => (v === null && list.length > 0 ? list[0] : v);
+  const byPair = new Map<string, VariantRow>();
+  const moved = existing.map((r) => ({ ...r, color: carry(r.color, colors), size: carry(r.size, sizes) }));
+  // Rows that already sit on their exact pair take precedence over carried ones.
+  for (const r of [...moved.filter((_, i) => moved[i].color === existing[i].color && moved[i].size === existing[i].size),
+    ...moved.filter((_, i) => moved[i].color !== existing[i].color || moved[i].size !== existing[i].size)]) {
+    const k = pairKey(r.color, r.size);
+    if (!byPair.has(k)) byPair.set(k, r);
+  }
   const cs: (string | null)[] = colors.length > 0 ? colors : [null];
   const ss: (string | null)[] = sizes.length > 0 ? sizes : [null];
   const rows: VariantRow[] = [];

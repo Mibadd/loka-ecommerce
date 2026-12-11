@@ -34,6 +34,22 @@ describe("buildVariantRows", () => {
   });
 });
 
+describe("buildVariantRows carry-over", () => {
+  const base: VariantRow = { id: "v0", color: null, size: null, price: 150000, stock: 7, stockSeen: 7, sku: "AB-0001", isActive: true };
+  it("moves the null/null row onto the first colour", () => {
+    const rows = buildVariantRows(["Hitam", "Putih"], [], [base], d);
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toMatchObject({ id: "v0", color: "Hitam", size: null, price: 150000, stock: 7, stockSeen: 7, sku: "AB-0001" });
+    expect(rows[1]).toMatchObject({ color: "Putih", price: 100000, stock: 10 });
+    expect(rows[1].id).toBeUndefined();
+  });
+  it("moves the null/null row onto the first size", () => {
+    const rows = buildVariantRows([], ["S", "M"], [base], d);
+    expect(rows[0]).toMatchObject({ id: "v0", size: "S", color: null, price: 150000, stockSeen: 7 });
+    expect(rows[1].id).toBeUndefined();
+  });
+});
+
 describe("renameOption", () => {
   it("relabels the axis and keeps ids", () => {
     const rows: VariantRow[] = [
@@ -43,5 +59,10 @@ describe("renameOption", () => {
     const out = renameOption(rows, "color", "Hitam", "Black");
     expect(out[0]).toMatchObject({ id: "v1", color: "Black" });
     expect(out[1]).toMatchObject({ id: "v2", color: "Putih" });
+  });
+
+  it("keeps stockSeen and other fields", () => {
+    const rows: VariantRow[] = [{ id: "v1", color: "Hitam", size: null, price: 1, stock: 5, stockSeen: 4, sku: "X-1", isActive: true }];
+    expect(renameOption(rows, "color", "Hitam", "Black")[0]).toMatchObject({ stockSeen: 4, stock: 5, sku: "X-1" });
   });
 });

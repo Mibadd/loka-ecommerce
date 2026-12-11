@@ -80,10 +80,21 @@ const cell = "h-9 w-full rounded-control px-2 text-sm";
 export function VariantMatrixEditor({
   rows,
   onChange,
+  onRebuild,
+  drafts,
+  onDraft,
+  originalIds,
   errors,
 }: {
   rows: VariantRow[];
+  /** Cell edit: same rows, same positions. */
   onChange: (rows: VariantRow[]) => void;
+  /** Rows were added, removed or relabelled, so cell drafts no longer line up. */
+  onRebuild: (rows: VariantRow[]) => void;
+  /** Raw text of price/stock cells while typing, keyed `${rowIndex}.price|stock`. */
+  drafts: Record<string, string>;
+  onDraft: (key: string, text: string) => void;
+  originalIds: string[];
   errors: Record<string, string>;
 }) {
   const [colors, setColors] = useState(() => uniq(rows.map((r) => r.color)));
@@ -93,10 +104,16 @@ export function VariantMatrixEditor({
   const rebuild = (c: string[], s: string[]) => {
     setColors(c);
     setSizes(s);
-    onChange(buildVariantRows(c, s, rows, defaults));
+    onRebuild(buildVariantRows(c, s, rows, defaults));
   };
   const patch = (i: number, p: Partial<VariantRow>) => onChange(rows.map((r, n) => (n === i ? { ...r, ...p } : r)));
-  const num = (v: string) => (v === "" ? 0 : Math.max(0, Math.trunc(Number(v)) || 0));
+  const edit = (i: number, k: "price" | "stock", text: string) => {
+    onDraft(`${i}.${k}`, text);
+    patch(i, { [k]: /^\d+$/.test(text) ? Number(text) : 0 });
+  };
+  const shown = (i: number, k: "price" | "stock", r: VariantRow) => drafts[`${i}.${k}`] ?? String(r[k]);
+  const currentIds = new Set(rows.map((r) => r.id));
+  const dropsExisting = originalIds.some((id) => !currentIds.has(id));
 
   return (
     <div className="flex flex-col gap-4">
@@ -105,13 +122,13 @@ export function VariantMatrixEditor({
           label="Warna" id="p-colors" values={colors} placeholder="Mis. Hitam, lalu Enter"
           onAdd={(v) => rebuild([...colors, v], sizes)}
           onRemove={(v) => rebuild(colors.filter((x) => x !== v), sizes)}
-          onRename={(from, to) => { setColors(colors.map((x) => (x === from ? to : x))); onChange(renameOption(rows, "color", from, to)); }}
+          onRename={(from, to) => { setColors(colors.map((x) => (x === from ? to : x))); onRebuild(renameOption(rows, "color", from, to)); }}
         />
         <ChipsInput
           label="Ukuran" id="p-sizes" values={sizes} placeholder="Mis. M, lalu Enter"
           onAdd={(v) => rebuild(colors, [...sizes, v])}
           onRemove={(v) => rebuild(colors, sizes.filter((x) => x !== v))}
-          onRename={(from, to) => { setSizes(sizes.map((x) => (x === from ? to : x))); onChange(renameOption(rows, "size", from, to)); }}
+          onRename={(from, to) => { setSizes(sizes.map((x) => (x === from ? to : x))); onRebuild(renameOption(rows, "size", from, to)); }}
         />
       </div>
       <p className="text-xs text-ink-2">
@@ -143,11 +160,11 @@ export function VariantMatrixEditor({
                     )}
                   </td>
                   <td className="px-1 py-1.5">
-                    <Input aria-label={`Harga ${name}`} inputMode="numeric" className={`${cell} font-mono tabular-nums`} value={r.price} onChange={(e) => patch(i, { price: num(e.target.value) })} />
+                    <Input aria-label={`Harga ${name}`} inputMode="numeric" className={`${cell} font-mono tabular-nums`} value={shown(i, "price", r)} onChange={(e) => edit(i, "price", e.target.value)} />
                     {err("price") && <span role="alert" className="block text-xs text-danger">{err("price")}</span>}
                   </td>
                   <td className="px-1 py-1.5">
-                    <Input aria-label={`Stok ${name}`} inputMode="numeric" className={`${cell} font-mono tabular-nums`} value={r.stock} onChange={(e) => patch(i, { stock: num(e.target.value) })} />
+                    <Input aria-label={`Stok ${name}`} inputMode="numeric" className={`${cell} font-mono tabular-nums`} value={shown(i, "stock", r)} onChange={(e) => edit(i, "stock", e.target.value)} />
                     {(err("stock") || err("stockSeen")) && <span role="alert" className="block text-xs text-danger">{err("stock") ?? err("stockSeen")}</span>}
                   </td>
                   <td className="px-1 py-1.5">
@@ -163,6 +180,11 @@ export function VariantMatrixEditor({
           </tbody>
         </table>
       </div>
+      {dropsExisting && (
+        <p className="text-xs text-ink-2">
+          Varian yang dihapus tapi pernah dipesan atau ada di keranjang akan dinonaktifkan, bukan dihapus.
+        </p>
+      )}
     </div>
   );
 }

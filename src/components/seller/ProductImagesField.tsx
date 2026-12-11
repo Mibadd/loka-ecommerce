@@ -15,17 +15,18 @@ export function ProductImagesField({
   error,
 }: {
   images: ProductImage[];
-  onChange: (next: ProductImage[]) => void;
+  onChange: (update: (prev: ProductImage[]) => ProductImage[]) => void;
   error?: string;
 }) {
   const withPrimary = (list: ProductImage[]) =>
     list.length > 0 && !list.some((i) => i.isPrimary) ? list.map((i, n) => ({ ...i, isPrimary: n === 0 })) : list;
 
-  const move = (from: number, to: number) => {
-    const next = [...images];
-    [next[from], next[to]] = [next[to], next[from]];
-    onChange(next);
-  };
+  const move = (from: number, to: number) =>
+    onChange((prev) => {
+      const next = [...prev];
+      [next[from], next[to]] = [next[to], next[from]];
+      return next;
+    });
 
   return (
     <div className="flex flex-col gap-3">
@@ -55,7 +56,7 @@ export function ProductImagesField({
                   size="icon-sm"
                   aria-label={`Jadikan foto ${i + 1} foto utama`}
                   aria-pressed={img.isPrimary}
-                  onClick={() => onChange(images.map((x, n) => ({ ...x, isPrimary: n === i })))}
+                  onClick={() => onChange((prev) => prev.map((x, n) => ({ ...x, isPrimary: n === i })))}
                 >
                   <Star className={img.isPrimary ? "fill-warning text-warning" : ""} />
                 </Button>
@@ -64,7 +65,7 @@ export function ProductImagesField({
                   variant="ghost"
                   size="icon-sm"
                   aria-label={`Hapus foto ${i + 1}`}
-                  onClick={() => onChange(withPrimary(images.filter((_, n) => n !== i)))}
+                  onClick={() => onChange((prev) => withPrimary(prev.filter((x) => x.url !== img.url)))}
                 >
                   <Trash2 />
                 </Button>
@@ -79,7 +80,7 @@ export function ProductImagesField({
           purpose="product"
           value={null}
           onChange={(url) => {
-            if (url) onChange(withPrimary([...images, { url, isPrimary: images.length === 0 }]));
+            if (url) onChange((prev) => (prev.length >= MAX_IMAGES ? prev : withPrimary([...prev, { url, isPrimary: prev.length === 0 }])));
           }}
         />
       ) : (

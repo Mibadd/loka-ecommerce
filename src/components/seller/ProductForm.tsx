@@ -26,6 +26,9 @@ type Values = {
   variants: VariantRow[];
 };
 
+const NETWORK_ERROR = "Gagal terhubung ke server. Coba lagi.";
+const DIGITS = /^\d+$/;
+
 const EMPTY: Values = {
   name: "", categoryId: "", description: "", weightGram: "", compareAtPrice: "",
   status: "DRAFT", images: [], variants: [{ color: null, size: null, price: 0, stock: 0, isActive: true }],
@@ -72,6 +75,8 @@ export function ProductForm({
   // Remount the variant editor whenever the form is reloaded from the server.
   const [epoch, setEpoch] = useState(0);
   const [saving, setSaving] = useState(false);
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const [originalIds, setOriginalIds] = useState(() => product?.variants.map((r) => r.id) ?? []);
   const [conflict, setConflict] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const banned = product?.productStatus === "BANNED";
@@ -82,52 +87,75 @@ export function ProductForm({
 
   async function reload() {
     if (!product) return;
-    const res = await fetch(`/api/seller/products/${product.id}`);
-    const json = await res.json().catch(() => null);
-    if (!res.ok) return toast.error(json?.message ?? "Gagal memuat ulang produk");
-    setV(toValues(json));
-    setEpoch((n) => n + 1);
-    setConflict(false);
-    setErrors({});
+    try {
+      const res = await fetch(`/api/seller/products/${product.id}`);
+      const json = await res.json().catch(() => null);
+      if (!res.ok) return toast.error(json?.message ?? "Gagal memuat ulang produk");
+      setV(toValues(json));
+      setOriginalIds((json as SellerProductForm).variants.map((r) => r.id));
+      setDrafts({});
+      setEpoch((n) => n + 1);
+      setConflict(false);
+      setErrors({});
+    } catch {
+      toast.error(NETWORK_ERROR);
+    }
   }
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
-    setSaving(true);
     setErrors({});
     setConflict(false);
-    const num = (s: string) => (s.trim() === "" ? NaN : Number(s));
-    const body = {
-      name: v.name,
-      categoryId: v.categoryId,
-      description: v.description,
-      weightGram: num(v.weightGram),
-      compareAtPrice: v.compareAtPrice.trim() === "" ? null : num(v.compareAtPrice),
-      status: v.status,
-      images: v.images,
-      variants: v.variants.map((r) => ({ ...r, sku: r.sku?.trim() || undefined })),
-    };
-    const res = await fetch(product ? `/api/seller/products/${product.id}` : "/api/seller/products", {
-      method: product ? "PATCH" : "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-    });
-    const json = await res.json().catch(() => null);
-    setSaving(false);
-    if (!res.ok) {
-      if (json?.code === "STOCK_CONFLICT") setConflict(true);
-      else if (Array.isArray(json?.details)) {
-        const next: Record<string, string> = {};
-        for (const i of json.details as { path: (string | number)[]; message: string }[]) next[i.path.join(".")] ??= i.message;
-        setErrors(next);
-      }
-      toast.error(json?.message ?? "Gagal menyimpan produk");
+
+    const clientErrors: Record<string, string> = {};
+    if (!DIGITS.test(v.weightGram.trim())) clientErrors.weightGram = "Wajib diisi dengan angka";
+    if (v.compareAtPrice.trim() !== "" && !DIGITS.test(v.compareAtPrice.trim())) clientErrors.compareAtPrice = "Harus berupa angka";
+    for (const [key, text] of Object.entries(drafts)) {
+      if (!DIGITS.test(text)) clientErrors[`variants.${key}`] = "Wajib diisi dengan angka";
+    }
+    if (Object.keys(clientErrors).length > 0) {
+      setErrors(clientErrors);
+      toast.error("Periksa kembali isian yang ditandai");
       return;
     }
-    toast.success("Produk disimpan");
-    if (product) await reload();
-    else router.push("/seller/produk");
-    router.refresh();
+
+    setSaving(true);
+    try {
+      const body = {
+        name: v.name,
+        categoryId: v.categoryId,
+        description: v.description,
+        weightGram: Number(v.weightGram),
+        compareAtPrice: v.compareAtPrice.trim() === "" ? null : Number(v.compareAtPrice),
+        status: v.status,
+        images: v.images,
+        variants: v.variants.map((r) => ({ ...r, sku: r.sku?.trim() || undefined })),
+      };
+      const res = await fetch(product ? `/api/seller/products/${product.id}` : "/api/seller/products", {
+        method: product ? "PATCH" : "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok) {
+        if (json?.code === "STOCK_CONFLICT") setConflict(true);
+        else if (Array.isArray(json?.details)) {
+          const next: Record<string, string> = {};
+          for (const i of json.details as { path: (string | number)[]; message: string }[]) next[i.path.join(".")] ??= i.message;
+          setErrors(next);
+        }
+        toast.error(json?.message ?? "Gagal menyimpan produk");
+        return;
+      }
+      toast.success("Produk disimpan");
+      if (product) await reload();
+      else router.push("/seller/produk");
+      router.refresh();
+    } catch {
+      toast.error(NETWORK_ERROR);
+    } finally {
+      setSaving(false);
+    }
   }
 
   return (
@@ -172,11 +200,20 @@ export function ProductForm({
 
       <Section title="Foto">
         <p className="text-sm text-ink-2">Unggah 1-8 foto. Bintang menandai foto utama.</p>
-        <ProductImagesField images={v.images} onChange={(i) => set("images", i)} error={errors.images} />
+        <ProductImagesField images={v.images} onChange={(fn) => setV((p) => ({ ...p, images: fn(p.images) }))} error={errors.images} />
       </Section>
 
       <Section title="Varian">
-        <VariantMatrixEditor key={epoch} rows={v.variants} onChange={(r) => set("variants", r)} errors={errors} />
+        <VariantMatrixEditor
+          key={epoch}
+          rows={v.variants}
+          onChange={(r) => set("variants", r)}
+          onRebuild={(r) => { setDrafts({}); set("variants", r); }}
+          drafts={drafts}
+          onDraft={(k, t) => setDrafts((d) => ({ ...d, [k]: t }))}
+          originalIds={originalIds}
+          errors={errors}
+        />
       </Section>
 
       <Section title="Pengiriman">

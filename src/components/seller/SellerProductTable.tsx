@@ -18,16 +18,21 @@ export function SellerProductTable({ products }: { products: SellerProductRow[] 
 
   async function setStatus(id: string, status: "ACTIVE" | "ARCHIVED") {
     setBusy(id);
-    const res = await fetch(`/api/seller/products/${id}/status`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ status }),
-    });
-    const json = await res.json().catch(() => null);
-    setBusy(null);
-    if (!res.ok) return toast.error(json?.message ?? "Gagal mengubah status produk");
-    toast.success(status === "ACTIVE" ? "Produk diaktifkan" : "Produk diarsipkan");
-    router.refresh();
+    try {
+      const res = await fetch(`/api/seller/products/${id}/status`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status }),
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok) return toast.error(json?.message ?? "Gagal mengubah status produk");
+      toast.success(status === "ACTIVE" ? "Produk diaktifkan" : "Produk diarsipkan");
+      router.refresh();
+    } catch {
+      toast.error("Gagal terhubung ke server. Coba lagi.");
+    } finally {
+      setBusy(null);
+    }
   }
 
   if (products.length === 0) {
