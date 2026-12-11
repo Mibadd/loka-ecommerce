@@ -96,17 +96,17 @@ model User {
 }
 
 model Address {
-  id            String  @id @default(uuid()) @db.Uuid
-  userId        String  @map("user_id") @db.Uuid
+  id            String   @id @default(uuid()) @db.Uuid
+  userId        String   @map("user_id") @db.Uuid
   label         String
-  recipientName String  @map("recipient_name")
+  recipientName String   @map("recipient_name")
   phone         String
   province      String
   city          String
   district      String
-  postalCode    String  @map("postal_code")
-  fullAddress   String  @map("full_address")
-  isDefault     Boolean @default(false) @map("is_default")
+  postalCode    String   @map("postal_code")
+  fullAddress   String   @map("full_address")
+  isDefault     Boolean  @default(false) @map("is_default")
   createdAt     DateTime @default(now()) @map("created_at")
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -116,19 +116,24 @@ model Address {
 }
 
 model Store {
-  id            String    @id @default(uuid()) @db.Uuid
-  ownerId       String    @unique @map("owner_id") @db.Uuid
-  slug          String    @unique
-  code          String    @unique
-  name          String
-  tier          StoreTier @default(REGULAR)
-  city          String
-  province      String
-  description   String?
-  logoUrl       String?   @map("logo_url")
-  ratingAvg     Decimal   @default(0) @map("rating_avg") @db.Decimal(3, 2)
-  walletBalance BigInt    @default(0) @map("wallet_balance")
-  createdAt     DateTime  @default(now()) @map("created_at")
+  id                String    @id @default(uuid()) @db.Uuid
+  ownerId           String    @unique @map("owner_id") @db.Uuid
+  slug              String    @unique
+  code              String    @unique
+  name              String
+  tier              StoreTier @default(REGULAR)
+  city              String
+  province          String
+  description       String?
+  logoUrl           String?   @map("logo_url")
+  ratingAvg         Decimal   @default(0) @map("rating_avg") @db.Decimal(3, 2)
+  walletBalance     BigInt    @default(0) @map("wallet_balance")
+  bannerUrl         String?   @map("banner_url")
+  operatingHours    String?   @map("operating_hours")
+  bankName          String?   @map("bank_name")
+  bankAccountNumber String?   @map("bank_account_number")
+  bankAccountName   String?   @map("bank_account_name")
+  createdAt         DateTime  @default(now()) @map("created_at")
 
   owner              User                @relation(fields: [ownerId], references: [id])
   products           Product[]
@@ -166,6 +171,7 @@ model Product {
   status         ProductStatus @default(ACTIVE)
   ratingAvg      Decimal       @default(0) @map("rating_avg") @db.Decimal(3, 2)
   soldCount      Int           @default(0) @map("sold_count")
+  ratingCount    Int           @default(0) @map("rating_count")
   createdAt      DateTime      @default(now()) @map("created_at")
 
   store     Store            @relation(fields: [storeId], references: [id])
@@ -223,11 +229,11 @@ model Cart {
 }
 
 model CartItem {
-  id         String  @id @default(uuid()) @db.Uuid
-  cartId     String  @map("cart_id") @db.Uuid
-  variantId  String  @map("variant_id") @db.Uuid
+  id         String   @id @default(uuid()) @db.Uuid
+  cartId     String   @map("cart_id") @db.Uuid
+  variantId  String   @map("variant_id") @db.Uuid
   quantity   Int
-  isSelected Boolean @default(true) @map("is_selected")
+  isSelected Boolean  @default(true) @map("is_selected")
   createdAt  DateTime @default(now()) @map("created_at")
 
   cart    Cart           @relation(fields: [cartId], references: [id], onDelete: Cascade)
@@ -305,6 +311,14 @@ model Order {
   buyerNote               String?     @map("buyer_note")
   expiredAt               DateTime    @map("expired_at")
   paidAt                  DateTime?   @map("paid_at")
+  respondBy               DateTime?   @map("respond_by")
+  autoCompleteAt          DateTime?   @map("auto_complete_at")
+  acceptedAt              DateTime?   @map("accepted_at")
+  completedAt             DateTime?   @map("completed_at")
+  cancelReason            String?     @map("cancel_reason")
+  cancelledBy             String?     @map("cancelled_by")
+  completedBy             String?     @map("completed_by")
+  refundAmount            Int         @default(0) @map("refund_amount")
   createdAt               DateTime    @default(now()) @map("created_at")
 
   buyer              User                @relation(fields: [buyerId], references: [id])
@@ -342,15 +356,16 @@ model OrderItem {
 }
 
 model Shipment {
-  id              String         @id @default(uuid()) @db.Uuid
-  orderId         String         @unique @map("order_id") @db.Uuid
-  courierCode     String         @map("courier_code")
-  serviceName     String         @map("service_name")
-  trackingNumber  String?        @map("tracking_number")
-  status          ShipmentStatus @default(WAITING_PICKUP)
-  trackingHistory Json           @default("[]") @map("tracking_history")
-  shippedAt       DateTime?      @map("shipped_at")
-  deliveredAt     DateTime?      @map("delivered_at")
+  id                String         @id @default(uuid()) @db.Uuid
+  orderId           String         @unique @map("order_id") @db.Uuid
+  courierCode       String         @map("courier_code")
+  serviceName       String         @map("service_name")
+  trackingNumber    String?        @map("tracking_number")
+  status            ShipmentStatus @default(WAITING_PICKUP)
+  trackingHistory   Json           @default("[]") @map("tracking_history")
+  shippedAt         DateTime?      @map("shipped_at")
+  deliveredAt       DateTime?      @map("delivered_at")
+  plannedDeliveryAt DateTime?      @map("planned_delivery_at")
 
   order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
 
@@ -396,11 +411,13 @@ model WalletTransaction {
   amount       BigInt
   balanceAfter BigInt                @map("balance_after")
   status       String
+  note         String?
   createdAt    DateTime              @default(now()) @map("created_at")
 
   store Store  @relation(fields: [storeId], references: [id])
   order Order? @relation(fields: [orderId], references: [id])
 
+  @@unique([orderId, type])
   @@index([storeId, createdAt(sort: Desc)])
   @@map("wallet_transactions")
 }

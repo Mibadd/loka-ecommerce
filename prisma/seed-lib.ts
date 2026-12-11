@@ -36,10 +36,19 @@ type SeedCatalog = {
 const SEED_PASSWORD = "loka12345";
 
 // Per-store extras that are not in catalog-seed.json.
-const STORE_META: Record<string, { code: string; province: string; ownerEmail: string; ownerName: string }> = {
-  "loka-essentials-official": { code: "LKE", province: "DKI Jakarta", ownerEmail: "essentials@loka.id", ownerName: "Penjual LOKA Essentials" },
-  "karya-denim-studio": { code: "KDU", province: "Jawa Barat", ownerEmail: "karya@loka.id", ownerName: "Penjual Karya Denim" },
-  "ruang-carry-goods": { code: "RCL", province: "Banten", ownerEmail: "ruang@loka.id", ownerName: "Penjual Ruang Carry" },
+type StoreMeta = {
+  code: string;
+  province: string;
+  ownerEmail: string;
+  ownerName: string;
+  bankName: string;
+  bankAccountNumber: string;
+  bankAccountName: string;
+};
+const STORE_META: Record<string, StoreMeta> = {
+  "loka-essentials-official": { code: "LKE", province: "DKI Jakarta", ownerEmail: "essentials@loka.id", ownerName: "Penjual LOKA Essentials", bankName: "BCA", bankAccountNumber: "1234567890", bankAccountName: "PT Loka Essentials" },
+  "karya-denim-studio": { code: "KDU", province: "Jawa Barat", ownerEmail: "karya@loka.id", ownerName: "Penjual Karya Denim", bankName: "Mandiri", bankAccountNumber: "1370012345678", bankAccountName: "Karya Denim Studio" },
+  "ruang-carry-goods": { code: "RCL", province: "Banten", ownerEmail: "ruang@loka.id", ownerName: "Penjual Ruang Carry", bankName: "BNI", bankAccountNumber: "0987654321", bankAccountName: "Ruang Carry Goods" },
 };
 
 const BASE_CREATED_AT = Date.UTC(2026, 0, 1, 0, 0, 0);
@@ -95,6 +104,9 @@ export async function seedDatabase(prisma: PrismaClient): Promise<void> {
       province: meta.province,
       description: s.description,
       ratingAvg: s.rating,
+      bankName: meta.bankName,
+      bankAccountNumber: meta.bankAccountNumber,
+      bankAccountName: meta.bankAccountName,
     };
     const store = await prisma.store.upsert({
       where: { slug: s.slug },
@@ -130,6 +142,7 @@ export async function seedDatabase(prisma: PrismaClient): Promise<void> {
       status: "ACTIVE" as const,
       ratingAvg: p.rating,
       soldCount: p.sold_count,
+      ratingCount: Math.round(p.sold_count * 0.3),
       // Later products are newer, so "Terbaru" ordering is deterministic.
       createdAt: new Date(BASE_CREATED_AT + i * HOUR_MS),
     };
