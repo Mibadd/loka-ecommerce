@@ -1,8 +1,9 @@
 import Link from "next/link";
-import { ShoppingBag, User } from "lucide-react";
+import { User } from "lucide-react";
 import { auth, signOut } from "@/lib/auth";
 import { getCart } from "@/lib/cart";
 import { Logo } from "./Logo";
+import { CartButton } from "./CartButton";
 import { SearchBox } from "@/components/search/SearchBox";
 
 export async function Navbar() {
@@ -19,18 +20,7 @@ export async function Navbar() {
           <SearchBox />
         </div>
         <nav aria-label="Akun dan keranjang" className="flex items-center gap-1">
-          <Link
-            href="/cart"
-            aria-label={count > 0 ? `Keranjang, ${count} barang` : "Keranjang"}
-            className="relative hidden size-10 items-center justify-center rounded-control hover:bg-muted focus-visible:ring-2 focus-visible:ring-accent md:inline-flex"
-          >
-            <ShoppingBag className="size-5" aria-hidden />
-            {count > 0 && (
-              <span className="absolute right-0.5 top-0.5 inline-flex min-w-4 items-center justify-center rounded-pill bg-coral px-1 text-[10px] font-semibold leading-4 text-white">
-                {count}
-              </span>
-            )}
-          </Link>
+          <CartButton loggedIn={!!userId} initialCount={count} />
           {userId ? (
             <details className="group relative hidden md:block">
               <summary

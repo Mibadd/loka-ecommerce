@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { resetDb } from "../setup/db";
 import { prisma } from "@/lib/prisma";
-import { getFacetOptions, getHomeData, getStore, searchProducts, suggestProducts } from "@/lib/catalog";
+import { getFacetOptions, getHomeData, getProductDetail, getStore, searchProducts, suggestProducts } from "@/lib/catalog";
 
 describe("catalog service", () => {
   beforeEach(async () => {
@@ -128,5 +128,39 @@ describe("catalog service", () => {
   it("treats LIKE wildcards literally in suggest", async () => {
     expect(await suggestProducts("__")).toEqual([]);
     expect(await suggestProducts("%%")).toEqual([]);
+  });
+  describe("getProductDetail", () => {
+    it("returns variants, sorted images, store and category", async () => {
+      const d = await getProductDetail("loka-heavyweight-boxy-tee-offwhite");
+      expect(d).not.toBeNull();
+      expect(d!.name).toMatch(/Tee/i);
+      expect(d!.images.length).toBeGreaterThan(0);
+      expect(d!.store.slug).toBeTruthy();
+      expect(d!.category.slug).toBeTruthy();
+      expect(d!.variants.map((v) => v.size)).toEqual(expect.arrayContaining(["S", "M", "L", "XL"]));
+      expect(d!.variants.every((v) => typeof v.isActive === "boolean" && typeof v.sku === "string")).toBe(true);
+    });
+
+    it("includes inactive variants flagged and sorts images primary first", async () => {
+      const p = await prisma.product.findUniqueOrThrow({ where: { slug: "loka-heavyweight-boxy-tee-offwhite" }, include: { variants: true } });
+      await prisma.productVariant.update({ where: { id: p.variants[0].id }, data: { isActive: false } });
+      await prisma.productImage.updateMany({ where: { productId: p.id }, data: { isPrimary: false, sortOrder: 9 } });
+      await prisma.productImage.createMany({
+        data: [
+          { productId: p.id, url: "/b.jpg", sortOrder: 2, isPrimary: false },
+          { productId: p.id, url: "/a.jpg", sortOrder: 1, isPrimary: true },
+        ],
+      });
+      const d = await getProductDetail(p.slug);
+      expect(d!.variants.find((v) => v.id === p.variants[0].id)!.isActive).toBe(false);
+      expect(d!.variants).toHaveLength(p.variants.length);
+      expect(d!.images.map((i) => i.url).slice(0, 2)).toEqual(["/a.jpg", "/b.jpg"]);
+    });
+
+    it("returns null for unknown and archived products", async () => {
+      expect(await getProductDetail("nope")).toBeNull();
+      await prisma.product.update({ where: { slug: "loka-heavyweight-boxy-tee-offwhite" }, data: { status: "ARCHIVED" } });
+      expect(await getProductDetail("loka-heavyweight-boxy-tee-offwhite")).toBeNull();
+    });
   });
 });

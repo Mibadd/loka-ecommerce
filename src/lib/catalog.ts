@@ -243,3 +243,49 @@ export async function getStore(slug: string): Promise<StoreSummary | null> {
   const s = await prisma.store.findUnique({ where: { slug } });
   return s ? toStore(s) : null;
 }
+
+export type ProductDetail = {
+  id: string;
+  slug: string;
+  name: string;
+  description: string | null;
+  basePrice: number;
+  compareAtPrice: number | null;
+  weightGram: number;
+  rating: number;
+  soldCount: number;
+  images: { id: string; url: string; isPrimary: boolean }[];
+  variants: { id: string; sku: string; color: string | null; size: string | null; price: number; stock: number; isActive: boolean }[];
+  store: StoreSummary;
+  category: { slug: string; name: string };
+};
+
+export async function getProductDetail(slug: string): Promise<ProductDetail | null> {
+  const p = await prisma.product.findFirst({
+    where: { slug, status: "ACTIVE" },
+    include: {
+      store: true,
+      category: true,
+      images: { orderBy: [{ isPrimary: "desc" }, { sortOrder: "asc" }] },
+      variants: { orderBy: [{ color: "asc" }, { price: "asc" }, { sku: "asc" }] },
+    },
+  });
+  if (!p) return null;
+  return {
+    id: p.id,
+    slug: p.slug,
+    name: p.name,
+    description: p.description,
+    basePrice: p.basePrice,
+    compareAtPrice: p.compareAtPrice,
+    weightGram: p.weightGram,
+    rating: Number(p.ratingAvg),
+    soldCount: p.soldCount,
+    images: p.images.map((i) => ({ id: i.id, url: i.url, isPrimary: i.isPrimary })),
+    variants: p.variants.map((v) => ({
+      id: v.id, sku: v.sku, color: v.color, size: v.size, price: v.price, stock: v.stock, isActive: v.isActive,
+    })),
+    store: toStore(p.store),
+    category: { slug: p.category.slug, name: p.category.name },
+  };
+}
