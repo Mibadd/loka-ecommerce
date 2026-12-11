@@ -22,6 +22,7 @@ const jetbrainsMono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
+  metadataBase: new URL(process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000"),
   title: "LOKA - Marketplace Fashion Minimalis",
   description: "LOKA, marketplace multi-toko untuk busana dan gaya hidup minimalis.",
   icons: { icon: "/assets/brand/loka-icon.svg" },

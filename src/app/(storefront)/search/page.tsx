@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { getFacetOptions, searchProducts, type SearchParams } from "@/lib/catalog";
 import { ProductGrid } from "@/components/product/ProductGrid";
@@ -14,6 +15,18 @@ const num = (v: string | string[] | undefined) => {
   return Number.isFinite(n) && n >= 0 ? Math.floor(n) : undefined;
 };
 const SORTS = ["newest", "bestseller", "price_asc", "price_desc"] as const;
+
+const TITLE_MAX = 60;
+const SUFFIX = " — LOKA";
+
+export async function generateMetadata({ searchParams }: { searchParams: Promise<Raw> }): Promise<Metadata> {
+  const q = first((await searchParams).q)?.replace(/\s+/g, " ").trim();
+  if (!q) return { title: `Cari Produk${SUFFIX}` };
+  // Whole title stays within 60 characters; long queries are cut with an ellipsis.
+  const room = TITLE_MAX - `Hasil untuk ""${SUFFIX}`.length;
+  const shown = q.length > room ? `${q.slice(0, room - 1).trimEnd()}…` : q;
+  return { title: `Hasil untuk "${shown}"${SUFFIX}` };
+}
 
 export default async function SearchPage({ searchParams }: { searchParams: Promise<Raw> }) {
   const raw = await searchParams;

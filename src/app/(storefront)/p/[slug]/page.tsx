@@ -9,6 +9,7 @@ import { Gallery } from "@/components/product/Gallery";
 import { AddToCart } from "@/components/product/AddToCart";
 import { ShippingEstimate, DEFAULT_DEST } from "@/components/product/ShippingEstimate";
 import { SizeChart } from "@/components/product/SizeChart";
+import { hasApparelSizes } from "@/lib/sizes";
 import { TierBadge } from "@/components/product/TierBadge";
 
 type Props = { params: Promise<{ slug: string }> };
@@ -97,7 +98,7 @@ export default async function ProductPage({ params }: Props) {
             {product.description || "Belum ada deskripsi."}
           </p>
         </div>
-        <SizeChart categorySlug={product.category.slug} />
+        {hasApparelSizes(product.variants.map((v) => v.size)) && <SizeChart categorySlug={product.category.slug} />}
       </section>
 
       <section aria-labelledby="ulasan" className="flex flex-col gap-3">

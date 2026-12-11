@@ -3,10 +3,19 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { AppError } from "@/lib/errors";
 
+const fullNameSchema = z
+  .string({ error: "Nama wajib diisi" })
+  .trim()
+  .min(2, "Nama minimal 2 karakter")
+  .max(80, "Nama maksimal 80 karakter");
+
 export const registerSchema = z.object({
-  fullName: z.string().trim().min(2).max(80),
-  email: z.string().trim().toLowerCase().pipe(z.email()),
-  password: z.string().min(8).max(100),
+  fullName: fullNameSchema,
+  email: z.string({ error: "Email wajib diisi" }).trim().toLowerCase().pipe(z.email("Format email tidak valid")),
+  password: z
+    .string({ error: "Password wajib diisi" })
+    .min(8, "Password minimal 8 karakter")
+    .max(100, "Password maksimal 100 karakter"),
 });
 
 export async function registerUser(input: { fullName: string; email: string; password: string }): Promise<{ id: string }> {
@@ -27,7 +36,7 @@ export async function registerUser(input: { fullName: string; email: string; pas
 }
 
 export const profileSchema = z.object({
-  fullName: z.string().trim().min(2).max(80),
+  fullName: fullNameSchema,
   phone: z
     .string()
     .trim()
