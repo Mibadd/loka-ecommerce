@@ -82,7 +82,7 @@ export type SellerOrderDetail = {
 const notFound = () => new AppError("NOT_FOUND", "Pesanan tidak ditemukan", 404);
 
 /** Time rules are applied on read. A failure is logged, never thrown. */
-async function advanceDueForStore(storeId: string, now: Date, orderId?: string): Promise<void> {
+export async function advanceDueForStore(storeId: string, now: Date, orderId?: string): Promise<void> {
   try {
     const due = await prisma.order.findMany({
       where: { storeId, ...(orderId ? { id: orderId } : {}), ...dueOrderWhere(now) },
@@ -101,6 +101,27 @@ function deadlineOf(o: { status: OrderStatus; respondBy: Date | null; paidAt: Da
   return o.respondBy ?? (o.paidAt ? new Date(o.paidAt.getTime() + SELLER_RESPONSE_MS) : null);
 }
 
+type OrderWithItems = Prisma.OrderGetPayload<{ include: { items: true } }>;
+
+export function toSellerOrderSummary(o: OrderWithItems): SellerOrderSummary {
+  const first = [...o.items].sort((a, b) => a.id.localeCompare(b.id))[0];
+  return {
+    id: o.id,
+    invoiceNumber: o.invoiceNumber,
+    status: o.status,
+    createdAt: o.createdAt.toISOString(),
+    recipientName: (o.shippingAddressSnapshot as unknown as OrderAddress).recipientName,
+    courierName: COURIER_NAMES[o.courierCode] ?? o.courierCode.toUpperCase(),
+    serviceName: o.serviceName,
+    itemCount: o.items.length,
+    firstItem: first
+      ? { name: first.productNameSnapshot, variantLabel: first.variantLabelSnapshot, imageUrl: first.imageUrlSnapshot, quantity: first.quantity }
+      : null,
+    net: sellerNet(o).net,
+    respondBy: deadlineOf(o)?.toISOString() ?? null,
+  };
+}
+
 export async function listSellerOrders(
   storeId: string,
   tab: SellerOrderTab,
@@ -113,24 +134,7 @@ export async function listSellerOrders(
     take: 100,
     include: { items: { orderBy: { id: "asc" } } },
   });
-  return rows.map((o) => {
-    const first = o.items[0];
-    return {
-      id: o.id,
-      invoiceNumber: o.invoiceNumber,
-      status: o.status,
-      createdAt: o.createdAt.toISOString(),
-      recipientName: (o.shippingAddressSnapshot as unknown as OrderAddress).recipientName,
-      courierName: COURIER_NAMES[o.courierCode] ?? o.courierCode.toUpperCase(),
-      serviceName: o.serviceName,
-      itemCount: o.items.length,
-      firstItem: first
-        ? { name: first.productNameSnapshot, variantLabel: first.variantLabelSnapshot, imageUrl: first.imageUrlSnapshot, quantity: first.quantity }
-        : null,
-      net: sellerNet(o).net,
-      respondBy: deadlineOf(o)?.toISOString() ?? null,
-    };
-  });
+  return rows.map(toSellerOrderSummary);
 }
 
 export async function getSellerOrder(storeId: string, orderId: string, now: Date = new Date()): Promise<SellerOrderDetail> {
