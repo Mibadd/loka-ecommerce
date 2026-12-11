@@ -64,6 +64,16 @@ describe("seller dashboard", () => {
     expect(d.lowStock.length).toBeLessThanOrEqual(5);
   });
 
+  it("nearestRespondBy is the minimum deadline, not the oldest order's", async () => {
+    await paidOrder("LOKA-TEE-001-OW-M", T);
+    const newer = await paidOrder("LOKA-TEE-001-OW-M", new Date(T.getTime() + 600_000));
+    const earlier = new Date(T.getTime() + 10 * HOUR);
+    await prisma.order.update({ where: { id: newer.id }, data: { respondBy: earlier } });
+    const d = await getSellerDashboard(lkeId, NOW);
+    expect(d.toProcess.count).toBe(2);
+    expect(d.toProcess.nearestRespondBy).toBe(earlier.toISOString());
+  });
+
   it("excludes ledger rows and orders outside the WIB month", async () => {
     await paidOrder("LOKA-TEE-001-OW-M", T);
     const later = new Date("2027-01-15T00:00:00Z");

@@ -33,14 +33,9 @@ export type SellerDashboard = {
 export async function getSellerDashboard(storeId: string, now: Date = new Date()): Promise<SellerDashboard> {
   await advanceDueForStore(storeId, now);
   const { start, end } = jakartaMonthRange(now);
-  const [paidCount, paidOldest, readyToShip, wallet, ordersThisMonth, net, actionRows, lowRows] = await Promise.all([
+  const [paidCount, paidRows, readyToShip, wallet, ordersThisMonth, net, actionRows, lowRows] = await Promise.all([
     prisma.order.count({ where: { storeId, status: "PAID" } }),
-    prisma.order.findMany({
-      where: { storeId, status: "PAID" },
-      select: { paidAt: true, respondBy: true },
-      orderBy: { paidAt: "asc" },
-      take: 1,
-    }),
+    prisma.order.findMany({ where: { storeId, status: "PAID" }, select: { paidAt: true, respondBy: true } }),
     prisma.order.count({ where: { storeId, status: "PROCESSING" } }),
     getWalletSummary(storeId),
     prisma.order.count({ where: { storeId, paidAt: { gte: start, lt: end } } }),
@@ -61,8 +56,10 @@ export async function getSellerDashboard(storeId: string, now: Date = new Date()
       select: { stock: true, color: true, size: true, product: { select: { id: true, name: true } } },
     }),
   ]);
-  const oldest = paidOldest[0];
-  const deadline = oldest ? (oldest.respondBy ?? (oldest.paidAt ? new Date(oldest.paidAt.getTime() + SELLER_RESPONSE_MS) : null)) : null;
+  const deadlines = paidRows
+    .map((o) => o.respondBy ?? (o.paidAt ? new Date(o.paidAt.getTime() + SELLER_RESPONSE_MS) : null))
+    .filter((d): d is Date => d !== null);
+  const deadline = deadlines.length ? new Date(Math.min(...deadlines.map((d) => d.getTime()))) : null;
   return {
     toProcess: { count: paidCount, nearestRespondBy: deadline?.toISOString() ?? null },
     readyToShip,

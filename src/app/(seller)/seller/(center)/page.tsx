@@ -18,7 +18,7 @@ export default async function SellerDashboardPage() {
       <h1 className="font-heading text-2xl font-bold">Dashboard</h1>
       <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
         <StatCard
-          label="Pesanan baru"
+          label="Perlu diproses"
           value={d.toProcess.count}
           href="/seller/pesanan?tab=new"
           hint={d.toProcess.nearestRespondBy ? `Respons sebelum ${formatWib(d.toProcess.nearestRespondBy)}` : undefined}
