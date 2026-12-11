@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { resetDb } from "../setup/db";
 import { prisma } from "@/lib/prisma";
 import { seedDatabase } from "../../prisma/seed-lib";
-import catalog from "../../assets/catalog-seed.json";
+import catalog from "../../prisma/catalog-seed.json";
 
 describe("seedDatabase", () => {
   beforeEach(async () => {

@@ -4,7 +4,7 @@ LOKA adalah marketplace fashion multi-vendor berbasis Next.js 15: pembeli bisa m
 
 Tagline: fashion lokal, banyak toko, satu keranjang.
 
-![LOKA](./assets/brand/loka-hero-banner.jpg)
+![LOKA](./public/assets/brand/loka-hero-banner.jpg)
 
 ## Fitur Fase 1
 

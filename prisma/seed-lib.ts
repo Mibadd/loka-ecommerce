@@ -47,7 +47,7 @@ const HOUR_MS = 60 * 60 * 1000;
 
 export async function seedDatabase(prisma: PrismaClient): Promise<void> {
   const catalog: SeedCatalog = JSON.parse(
-    readFileSync(path.join(process.cwd(), "assets", "catalog-seed.json"), "utf8"),
+    readFileSync(path.join(process.cwd(), "prisma", "catalog-seed.json"), "utf8"),
   );
 
   // Hash once (cost 12) and reuse for every account to keep reseeding fast.
